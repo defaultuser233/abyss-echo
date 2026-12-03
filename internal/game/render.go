@@ -393,29 +393,37 @@ func (a *App) drawHeader(b *brush, sidebar bool) {
 	right := fmt.Sprintf("第%s层 · %s", chineseNumber(m.depth), floor.Name)
 	b.right(0, styleDim, right)
 
-	dir := directionName(m.player, m.level.Stairs)
-	sealLoc := m.sealLocator()
+	dir := ""
+	if m.level.StairsKnown {
+		dir = directionName(m.player, m.level.Stairs)
+	}
+	stairsHint := "阶梯的位置还不清楚。"
+	if dir != "" {
+		stairsHint = fmt.Sprintf("阶梯在%s。", dir)
+	}
+	gateHint := "潮汐之门的位置还不清楚。"
+	if dir != "" {
+		gateHint = fmt.Sprintf("潮汐之门在%s。", dir)
+	}
 	gate := m.depth == TotalSeals
 	status := ""
 	switch {
 	case m.player == m.level.Stairs && gate && m.seals == TotalSeals:
 		status = "你站在潮汐之门前。按 Enter 做出选择。"
 	case m.player == m.level.Stairs && gate:
-		status = fmt.Sprintf("潮汐之门还缺刻印。%s：%s。", sealName(m.depth), sealLoc)
+		status = fmt.Sprintf("潮汐之门还缺%s。", sealName(m.depth))
 	case m.player == m.level.Stairs && m.level.SealTaken:
 		status = "你站在阶梯上。按 Enter 下潜。"
 	case m.player == m.level.Stairs:
-		status = fmt.Sprintf("盐晶封住了阶梯。%s：%s。", sealName(m.depth), sealLoc)
+		status = fmt.Sprintf("盐晶封住了阶梯。还需要%s。", sealName(m.depth))
 	case gate && m.seals == TotalSeals:
-		status = fmt.Sprintf("三枚刻印归位。潮汐之门在%s。", dir)
+		status = "三枚刻印归位。" + gateHint
 	case gate:
-		status = fmt.Sprintf("潮汐之门在%s。梦之刻印：%s。", dir, sealLoc)
+		status = gateHint
 	case m.level.SealTaken:
-		status = fmt.Sprintf("阶梯已开启，在%s。按 Enter 下潜。", dir)
-	case m.level.StairsKnown:
-		status = fmt.Sprintf("阶梯在%s，%s：%s。", dir, sealName(m.depth), sealLoc)
+		status = "封印已松动。" + stairsHint
 	default:
-		status = fmt.Sprintf("寻找 ◈ %s（%s）。", sealName(m.depth), sealLoc)
+		status = fmt.Sprintf("寻找%s。", sealName(m.depth))
 	}
 	b.putClipped(1, 1, b.w-2, styleGreen, status)
 	if sidebar && b.w > 106 {
@@ -479,20 +487,12 @@ func (a *App) drawMap(b *brush, x, y, w, h int, title string) {
 				b.put(gx, gy, stairStyle, ">")
 			}
 
-			if item := l.itemAt(p); item != nil {
-				if item.Kind == ItemSeal {
-					itemStyle := itemStyle(item.Kind)
-					if !visible {
-						itemStyle = itemStyle.Dim(true)
-					}
-					b.put(gx, gy, itemStyle, itemGlyph(item.Kind))
-				} else if visible || seen {
-					itemStyle := itemStyle(item.Kind)
-					if !visible {
-						itemStyle = itemStyle.Dim(true)
-					}
-					b.put(gx, gy, itemStyle, itemGlyph(item.Kind))
+			if item := l.itemAt(p); item != nil && (visible || seen) {
+				itemStyle := itemStyle(item.Kind)
+				if !visible {
+					itemStyle = itemStyle.Dim(true)
 				}
+				b.put(gx, gy, itemStyle, itemGlyph(item.Kind))
 			}
 
 			if enemy := l.enemyAt(p); enemy != nil && visible {
@@ -642,6 +642,9 @@ func (a *App) drawModal(b *brush) {
 	for _, line := range m.modal.Lines {
 		bodyWidth = maxInt(bodyWidth, uniseg.StringWidth(line))
 	}
+	for _, option := range m.modal.Options {
+		bodyWidth = maxInt(bodyWidth, uniseg.StringWidth(option.Label)+4)
+	}
 	bodyWidth = minInt(68, maxInt(38, bodyWidth))
 	boxW := minInt(b.w-4, bodyWidth+6)
 	x := (b.w - boxW) / 2
@@ -655,14 +658,18 @@ func (a *App) drawModal(b *brush) {
 		}
 		lines = append(lines, wrapText(line, wrapWidth)...)
 	}
-	maxLines := b.h - 8
+	optionRows := 0
+	if len(m.modal.Options) > 0 {
+		optionRows = len(m.modal.Options) + 1
+	}
+	maxLines := b.h - 8 - optionRows
 	if maxLines < 1 {
 		maxLines = 1
 	}
 	if len(lines) > maxLines {
 		lines = lines[:maxLines]
 	}
-	boxH := len(lines) + 5
+	boxH := len(lines) + optionRows + 5
 	if boxH > b.h-2 {
 		boxH = b.h - 2
 	}
@@ -672,16 +679,24 @@ func (a *App) drawModal(b *brush) {
 	lineY := y + 2
 	for _, line := range lines {
 		style := styleModalBg
-		switch {
-		case strings.HasPrefix(line, "1  "), strings.HasPrefix(line, "1 "):
-			style = styleModalAmber
-		case strings.HasPrefix(line, "2  "), strings.HasPrefix(line, "2 "):
-			style = styleModalRed
-		case strings.HasPrefix(line, "「"):
+		if strings.HasPrefix(line, "「") {
 			style = styleModalWhisper
 		}
 		b.putClipped(x+3, lineY, wrapWidth, style, line)
 		lineY++
+	}
+	if optionRows > 0 {
+		lineY++
+		for i, option := range m.modal.Options {
+			marker := "  "
+			style := styleModalDim
+			if i == m.modal.Selected {
+				marker = "▸ "
+				style = styleModalBone
+			}
+			b.putClipped(x+3, lineY, wrapWidth, style, marker+option.Label)
+			lineY++
+		}
 	}
 	if m.modal.Footer != "" {
 		b.center(y+boxH-2, styleModalDim, m.modal.Footer)
@@ -726,7 +741,7 @@ func (a *App) drawHelp(b *brush) {
 			{"离开", "Q（游戏中二次确认）"},
 		}
 		items := [][2]string{
-			{"◈ 刻印", "穿雾显示；每层一枚，三枚开门"},
+			{"◈ 刻印", "每层一枚，三枚开门"},
 			{"◍ 煤油", "恢复照明；耗尽会损理智"},
 			{"▫ 方糖", "拾取后按 C 食用：+20 理智"},
 			{"✦ 圣盐", "F 撒盐：6 回合免伤"},
@@ -761,7 +776,7 @@ func (a *App) drawHelp(b *brush) {
 			"撒盐 F 盐圈6回合   阅读 E 残页",
 			"食用 C 方糖        手册 ?",
 			"互动 Enter          离开 Q",
-			"◈ 刻印 穿雾显示，集齐三枚开门",
+			"◈ 刻印 每层一枚，集齐三枚开门",
 			"◍ 煤油 照明 / ▫ 方糖 C食用+20",
 			"✦ 圣盐 6回合免伤  ? 残页 E阅读",
 			"☨ 低语者  ψ 深潜者  ≈ 无面者",
@@ -784,6 +799,18 @@ func (a *App) drawHelp(b *brush) {
 		}
 		if cy < y+boxH-2 {
 			b.putClipped(innerX, cy, innerW, styleModalDim, "盐圈持续 6 回合：期间不会受伤，也能直接穿过怪物。")
+			cy++
+		}
+		if cy < y+boxH-2 {
+			b.putClipped(innerX, cy, innerW, styleModalDim, "刻印不显方位：走近才看得见。阶梯要靠残页或亲眼看见才知道。")
+			cy++
+		}
+		if cy < y+boxH-2 {
+			b.putClipped(innerX, cy, innerW, styleModalDim, "敌人追三步歇一步：趁它停下时拉开距离。")
+			cy++
+		}
+		if cy < y+boxH-2 {
+			b.putClipped(innerX, cy, innerW, styleModalDim, "潮汐之门前用 ↑↓ 选择，Enter 确认。")
 		}
 	}
 	b.center(y+boxH-2, styleModalDim, a.model.modal.Footer)

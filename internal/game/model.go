@@ -36,8 +36,6 @@ const (
 	ActionHelp
 	ActionQuit
 	ActionRestart
-	ActionChoose1
-	ActionChoose2
 )
 
 type Phase int
@@ -74,11 +72,18 @@ const (
 	ModalGate
 )
 
+type ModalOption struct {
+	Label string
+	Apply func(m *Model)
+}
+
 type Modal struct {
-	Kind   ModalKind
-	Title  string
-	Lines  []string
-	Footer string
+	Kind     ModalKind
+	Title    string
+	Lines    []string
+	Options  []ModalOption
+	Selected int
+	Footer   string
 }
 
 type EndingKind int
@@ -247,10 +252,12 @@ func (m *Model) handleModal(action Action) {
 		}
 	case ModalGate:
 		switch action {
-		case ActionChoose1:
-			m.finish(EndingSeal)
-		case ActionChoose2:
-			m.finish(EndingEmbrace)
+		case ActionUp:
+			m.moveSelection(-1)
+		case ActionDown:
+			m.moveSelection(1)
+		case ActionConfirm:
+			m.confirmSelection()
 		case ActionCancel:
 			m.modal = nil
 		}
@@ -271,6 +278,29 @@ func (m *Model) openHelp() {
 		Title:  "调查手册",
 		Footer: "Enter / Esc 返回",
 	}
+}
+
+func (m *Model) moveSelection(delta int) {
+	if m.modal == nil || len(m.modal.Options) == 0 {
+		return
+	}
+	m.modal.Selected = maxInt(0, minInt(len(m.modal.Options)-1, m.modal.Selected+delta))
+}
+
+func (m *Model) confirmSelection() {
+	if m.modal == nil || len(m.modal.Options) == 0 {
+		return
+	}
+	index := m.modal.Selected
+	if index < 0 || index >= len(m.modal.Options) {
+		return
+	}
+	apply := m.modal.Options[index].Apply
+	if apply == nil {
+		m.modal = nil
+		return
+	}
+	apply(m)
 }
 
 func (m *Model) startRun() {
@@ -304,11 +334,7 @@ func (m *Model) startRun() {
 
 func (m *Model) showFloorModal() {
 	info := floorInfoFor(m.depth)
-	lines := []string{info.English, "", info.Description, "", info.Hint}
-	if _, ok := m.level.sealPosition(); ok {
-		lines = append(lines, "", fmt.Sprintf("刻印方位：%s。", m.sealLocator()))
-	}
-	lines = append(lines, "")
+	lines := []string{info.English, "", info.Description, "", info.Hint, ""}
 	m.modal = &Modal{
 		Kind:   ModalFloor,
 		Title:  fmt.Sprintf("第%s层 · %s", chineseNumber(m.depth), info.Name),
@@ -466,10 +492,9 @@ func (m *Model) pickUp(item *Item) bool {
 	case ItemSeal:
 		m.seals++
 		m.level.SealTaken = true
-		m.level.RevealStairs()
 		m.san = minInt(MaxSAN, m.san+4)
 		m.log(fmt.Sprintf("%s在你掌心发烫。阶梯的封印松动了。", sealName(m.depth)), ToneGood)
-		m.log(fmt.Sprintf("刻印 ◈ %d/%d 归位。阶梯在%s。", m.seals, TotalSeals, directionName(m.player, m.level.Stairs)), ToneMystic)
+		m.log(fmt.Sprintf("刻印 ◈ %d/%d 归位。", m.seals, TotalSeals), ToneMystic)
 	}
 	return true
 }
@@ -541,6 +566,7 @@ func (m *Model) moveEnemies() {
 		occupied[enemy.Pos] = true
 	}
 	lostTrackLogged := false
+	restLogged := false
 
 	for _, enemy := range m.level.Enemies {
 		if enemy.Stun > 0 {
@@ -574,6 +600,7 @@ func (m *Model) moveEnemies() {
 			if enemy.LostSight >= 3 || distance > 14 {
 				enemy.Alert = false
 				enemy.LostSight = 0
+				enemy.MoveClock = 0
 				if !lostTrackLogged && distance <= 12 {
 					m.log("远处的脚步停了。它失去了你的踪迹。", ToneGood)
 					lostTrackLogged = true
@@ -586,12 +613,16 @@ func (m *Model) moveEnemies() {
 
 		delete(occupied, enemy.Pos)
 		if enemy.Alert {
-			if enemy.MoveClock < enemySpeed(enemy.Kind)-1 {
-				enemy.MoveClock++
+			if enemy.MoveClock >= enemyCycle(enemy.Kind)-1 {
+				enemy.MoveClock = 0
 				occupied[enemy.Pos] = true
+				if !restLogged && m.level.Visible[m.level.index(enemy.Pos)] {
+					restLogged = true
+					m.log("它停下脚步喘了口气。趁现在拉开距离。", ToneGood)
+				}
 				continue
 			}
-			enemy.MoveClock = 0
+			enemy.MoveClock++
 			next, ok := m.stepEnemy(enemy, field, occupied)
 			if ok {
 				enemy.Pos = next
@@ -746,19 +777,23 @@ func (m *Model) interact() {
 	}
 	if m.depth == TotalSeals {
 		if m.seals < TotalSeals {
-			m.log(fmt.Sprintf("潮汐之门纹丝不动。%s：%s。", sealName(m.depth), m.sealLocator()), ToneBad)
+			m.log(fmt.Sprintf("潮汐之门纹丝不动。它还缺%s。", sealName(m.depth)), ToneBad)
 			return
 		}
 		m.modal = &Modal{
-			Kind:   ModalGate,
-			Title:  "潮汐之门",
-			Lines:  append(gateText(), "", "1  以三枚刻印封门", "2  倾听门后的声音"),
-			Footer: "1 / 2 做出选择   Esc 后退",
+			Kind:  ModalGate,
+			Title: "潮汐之门",
+			Lines: gateText(),
+			Options: []ModalOption{
+				{Label: "以三枚刻印封门", Apply: func(m *Model) { m.finish(EndingSeal) }},
+				{Label: "倾听门后的声音", Apply: func(m *Model) { m.finish(EndingEmbrace) }},
+			},
+			Footer: "↑↓ 选择   Enter 确认   Esc 后退",
 		}
 		return
 	}
 	if !m.level.SealTaken {
-		m.log(fmt.Sprintf("阶梯被一层盐晶封住。%s：%s。", sealName(m.depth), m.sealLocator()), ToneBad)
+		m.log(fmt.Sprintf("阶梯被一层盐晶封住。还需要%s。", sealName(m.depth)), ToneBad)
 		return
 	}
 	m.descend()
@@ -805,25 +840,6 @@ func (m *Model) log(text string, tone Tone) {
 	}
 }
 
-func (m *Model) sealLocator() string {
-	if m.level == nil {
-		return "未知"
-	}
-	pos, ok := m.level.sealPosition()
-	if !ok {
-		return "未知"
-	}
-	distance := manhattan(m.player, pos)
-	switch {
-	case distance == 0:
-		return "就在脚下"
-	case distance <= 3:
-		return "就在附近"
-	default:
-		return fmt.Sprintf("%s，约 %d 步", directionName(m.player, pos), distance)
-	}
-}
-
 func directionName(from, to Pos) string {
 	dx := to.X - from.X
 	dy := to.Y - from.Y
@@ -851,13 +867,11 @@ func directionName(from, to Pos) string {
 	return horizontal + vertical + "方"
 }
 
-func enemySpeed(kind EnemyKind) int {
-	switch kind {
-	case EnemyWhisperer:
+// enemyCycle 是敌人追击的节奏周期（回合数）：追够 cycle-1 步就歇 1 步。
+// 低语者每 2 回合才动一次；深潜者与无面者追 3 步歇 1 步。
+func enemyCycle(kind EnemyKind) int {
+	if kind == EnemyWhisperer {
 		return 2
-	case EnemyCrawler:
-		return 1
-	default:
-		return 1
 	}
+	return 4
 }

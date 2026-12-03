@@ -99,10 +99,6 @@ func actionForKey(event *tcell.EventKey) Action {
 		return ActionConfirm
 	case 'n':
 		return ActionCancel
-	case '1':
-		return ActionChoose1
-	case '2':
-		return ActionChoose2
 	}
 	return ActionNone
 }

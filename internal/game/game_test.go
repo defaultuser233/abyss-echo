@@ -143,6 +143,7 @@ func TestLorePageRequiresReading(t *testing.T) {
 	m := NewModel(9)
 	m.startRun()
 	m.modal = nil
+	m.level.StairsKnown = false
 	oldSAN := m.san
 	m.pickUp(&Item{Kind: ItemLore, Pos: m.player})
 
@@ -171,6 +172,48 @@ func TestLorePageRequiresReading(t *testing.T) {
 	}
 	if m.san != oldSAN-6 {
 		t.Fatalf("san = %d, want %d", m.san, oldSAN-6)
+	}
+}
+
+func TestSealPickupDoesNotRevealStairs(t *testing.T) {
+	m := NewModel(7)
+	m.startRun()
+	m.modal = nil
+	m.level.StairsKnown = false
+
+	m.pickUp(&Item{Kind: ItemSeal, Pos: m.player})
+
+	if m.seals != 1 {
+		t.Fatalf("seals = %d, want 1", m.seals)
+	}
+	if m.level.StairsKnown {
+		t.Fatal("picking up the seal should not reveal the stairs")
+	}
+}
+
+func TestStairsBecomeKnownWhenSeen(t *testing.T) {
+	m := NewModel(23)
+	m.startRun()
+	m.modal = nil
+	m.level.StairsKnown = false
+
+	stairs := m.level.Stairs
+	placed := false
+	for _, d := range cardinal {
+		p := Pos{X: stairs.X + d.X, Y: stairs.Y + d.Y}
+		if m.level.walkable(p) {
+			m.player = p
+			placed = true
+			break
+		}
+	}
+	if !placed {
+		t.Fatal("no walkable neighbor next to the stairs")
+	}
+	m.level.ComputeFOV(m.player, 6)
+
+	if !m.level.StairsKnown {
+		t.Fatal("seeing the stairs should mark them as known")
 	}
 }
 
@@ -425,7 +468,28 @@ func TestGateChoicesProduceEndings(t *testing.T) {
 	if m.modal == nil || m.modal.Kind != ModalGate {
 		t.Fatal("expected the gate choice")
 	}
-	m.Handle(ActionChoose1)
+	if len(m.modal.Options) != 2 {
+		t.Fatalf("gate options = %d, want 2", len(m.modal.Options))
+	}
+	if m.modal.Selected != 0 {
+		t.Fatalf("selected = %d, want the first option", m.modal.Selected)
+	}
+
+	m.Handle(ActionDown)
+	if m.modal.Selected != 1 {
+		t.Fatalf("selected = %d, want the second option", m.modal.Selected)
+	}
+	m.Handle(ActionDown)
+	if m.modal.Selected != 1 {
+		t.Fatalf("selected = %d, selection should stop at the last option", m.modal.Selected)
+	}
+	m.Handle(ActionUp)
+	m.Handle(ActionUp)
+	if m.modal.Selected != 0 {
+		t.Fatalf("selected = %d, selection should stop at the first option", m.modal.Selected)
+	}
+
+	m.Handle(ActionConfirm)
 	if m.phase != PhaseEnding || m.ending == nil || m.ending.Kind != EndingSeal {
 		t.Fatal("gate choice 1 did not produce the seal ending")
 	}
@@ -436,9 +500,29 @@ func TestGateChoicesProduceEndings(t *testing.T) {
 	m.seals = TotalSeals
 	m.player = m.level.Stairs
 	m.interact()
-	m.Handle(ActionChoose2)
+	m.Handle(ActionDown)
+	m.Handle(ActionConfirm)
 	if m.phase != PhaseEnding || m.ending == nil || m.ending.Kind != EndingEmbrace {
 		t.Fatal("gate choice 2 did not produce the embrace ending")
+	}
+}
+
+func TestGateCancelKeepsTheRunAlive(t *testing.T) {
+	m := NewModel(13)
+	m.startRun()
+	m.modal = nil
+	m.depth = TotalSeals
+	m.seals = TotalSeals
+	m.player = m.level.Stairs
+
+	m.interact()
+	m.Handle(ActionCancel)
+
+	if m.modal != nil {
+		t.Fatal("Esc should close the gate choice")
+	}
+	if m.phase != PhasePlaying || m.ending != nil {
+		t.Fatal("Esc should not end the run")
 	}
 }
 
@@ -562,6 +646,131 @@ func TestMinimumSizeAndTooSmall(t *testing.T) {
 	if got := screenText(screen); !strings.Contains(got, "终端太小") {
 		t.Fatalf("small terminal warning missing:\n%s", got)
 	}
+}
+
+func corridorModel(seed int64) *Model {
+	m := NewModel(seed)
+	m.startRun()
+	m.modal = nil
+	l := newLevel(1)
+	for x := 2; x <= 12; x++ {
+		l.carve(Pos{X: x, Y: 5})
+	}
+	l.Start = Pos{X: 2, Y: 5}
+	l.Stairs = Pos{X: 12, Y: 5}
+	m.level = l
+	m.player = l.Start
+	m.level.ComputeFOV(m.player, m.lightRadius())
+	return m
+}
+
+func TestDeepOneChasesThreeStepsThenRests(t *testing.T) {
+	m := corridorModel(31)
+	enemy := &Enemy{Kind: EnemyDeepOne, Pos: Pos{X: 8, Y: 5}, Alert: true}
+	m.level.Enemies = []*Enemy{enemy}
+
+	want := []int{7, 6, 5, 5}
+	for i, wantX := range want {
+		m.advanceTurn()
+		if enemy.Pos.X != wantX {
+			t.Fatalf("turn %d: enemy x = %d, want %d", i+1, enemy.Pos.X, wantX)
+		}
+	}
+}
+
+func TestWhispererKeepsItsSlowRhythm(t *testing.T) {
+	m := corridorModel(31)
+	enemy := &Enemy{Kind: EnemyWhisperer, Pos: Pos{X: 8, Y: 5}, Alert: true}
+	m.level.Enemies = []*Enemy{enemy}
+
+	want := []int{7, 7, 6, 6}
+	for i, wantX := range want {
+		m.advanceTurn()
+		if enemy.Pos.X != wantX {
+			t.Fatalf("turn %d: enemy x = %d, want %d", i+1, enemy.Pos.X, wantX)
+		}
+	}
+}
+
+func TestSealIsNotShownThroughFog(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(60, 20)
+
+	app := NewApp(screen, 8)
+	app.model.startRun()
+	app.model.modal = nil
+	level := app.model.level
+	sealPos, ok := level.sealPosition()
+	if !ok {
+		t.Fatal("the level has no seal")
+	}
+
+	farthest := Pos{}
+	farthestDist := -1
+	for y := 0; y < level.Height; y++ {
+		for x := 0; x < level.Width; x++ {
+			p := Pos{X: x, Y: y}
+			if !level.walkable(p) {
+				continue
+			}
+			if d := manhattan(p, sealPos); d > farthestDist {
+				farthest, farthestDist = p, d
+			}
+		}
+	}
+	app.model.player = farthest
+	for i := range level.Seen {
+		level.Seen[i] = false
+	}
+	level.ComputeFOV(farthest, app.model.lightRadius())
+	if level.Visible[level.index(sealPos)] {
+		t.Skip("the seal is in sight from the farthest reachable cell")
+	}
+
+	app.draw()
+	if got := screenRectText(screen, 0, 1, 60, 15); strings.Contains(got, "◈") {
+		t.Fatalf("the seal should not be drawn through the fog:\n%s", got)
+	}
+
+	beside := Pos{}
+	found := false
+	for _, d := range cardinal {
+		p := Pos{X: sealPos.X + d.X, Y: sealPos.Y + d.Y}
+		if level.walkable(p) {
+			beside = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("no walkable cell next to the seal")
+	}
+	app.model.player = beside
+	level.ComputeFOV(beside, app.model.lightRadius())
+	app.draw()
+	if got := screenRectText(screen, 0, 1, 60, 15); !strings.Contains(got, "◈") {
+		t.Fatalf("the seal should be drawn once it is in sight:\n%s", got)
+	}
+}
+
+func screenRectText(screen tcell.Screen, x, y, w, h int) string {
+	var builder strings.Builder
+	for row := y; row < y+h; row++ {
+		for col := x; col < x+w; {
+			text, _, width := screen.Get(col, row)
+			if width < 1 {
+				width = 1
+			}
+			builder.WriteString(text)
+			col += width
+		}
+		builder.WriteByte('\n')
+	}
+	return builder.String()
 }
 
 func screenText(screen tcell.Screen) string {

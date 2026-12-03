@@ -267,6 +267,9 @@ func (l *Level) ComputeFOV(origin Pos, radius int) {
 			l.Seen[i] = true
 		}
 	}
+	if l.Visible[l.index(l.Stairs)] {
+		l.StairsKnown = true
+	}
 }
 
 func (l *Level) lineOfSight(from, to Pos) bool {
