@@ -1,0 +1,8 @@
+# GOOS GOARCH [GOARM]
+linux amd64
+linux arm64
+linux arm 7
+darwin amd64
+darwin arm64
+windows amd64
+windows arm64

@@ -1,11 +1,13 @@
 #!/bin/bash
 set -eu
 
-cd "$(dirname "$0")/.."
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
 
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-$(tr -d '\r' < VERSION)}"
 DIST="${DIST:-dist}"
 LDFLAGS="-s -w -X main.version=${VERSION}"
+TARGETS="$ROOT/scripts/targets.txt"
 
 mkdir -p "$DIST"
 find "$DIST" -maxdepth 1 -type f -name 'abyss-echo_*' -exec rm -f {} +
@@ -30,13 +32,18 @@ build() {
 }
 
 echo "Building 深渊回响 ${VERSION}"
-build linux amd64 ""
-build linux arm64 ""
-build linux arm 7
-build darwin amd64 ""
-build darwin arm64 ""
-build windows amd64 ""
-build windows arm64 ""
+while read -r os arch arm; do
+	os="${os%$'\r'}"
+	arch="${arch%$'\r'}"
+	arm="${arm%$'\r'}"
+	if [ -z "$os" ]; then
+		continue
+	fi
+	case "$os" in
+	\#*) continue ;;
+	esac
+	build "$os" "$arch" "${arm:-}"
+done < "$TARGETS"
 
 (
 	cd "$DIST"
@@ -44,6 +51,8 @@ build windows arm64 ""
 		sha256sum abyss-echo_* > SHA256SUMS
 	elif command -v shasum >/dev/null 2>&1; then
 		shasum -a 256 abyss-echo_* > SHA256SUMS
+	else
+		echo "warning: sha256sum/shasum not found; SHA256SUMS was not written" >&2
 	fi
 )
 

@@ -49,6 +49,8 @@ func (a *App) Run() error {
 		case *tcell.EventResize:
 			a.screen.Sync()
 			a.draw()
+		case *tcell.EventError:
+			return ev
 		}
 	}
 	return nil

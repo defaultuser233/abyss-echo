@@ -67,6 +67,7 @@ go run . -seed 42
 ```sh
 make build          # 当前平台 -> bin/abyss-echo
 make test           # 逻辑与渲染测试
+make vet            # go vet
 make dist           # 全平台交叉编译 -> dist/
 ```
 
@@ -82,7 +83,7 @@ Windows PowerShell 使用同一套七平台交叉编译：
 .\scripts\build.ps1
 ```
 
-可传入版本号：`.\scripts\build.ps1 -Version 1.0.1`。如果被执行策略拦截，可改用：
+两个脚本默认读取仓库根目录的 `VERSION`，也可以用 `VERSION=1.0.1 ./scripts/build-all.sh` 或 `.\scripts\build.ps1 -Version 1.0.1` 临时覆盖。目标平台清单统一维护在 `scripts/targets.txt`。如果被执行策略拦截，可改用：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
@@ -112,7 +113,8 @@ SHA256SUMS
 - 最小尺寸 `46 × 16`，推荐 `100 × 30` 或更大。
 - 需要 UTF-8 终端和一款包含中日韩字形的等宽字体。
 - Windows 建议使用 Windows Terminal；经典 `cmd.exe` 的字体与颜色支持可能不完整。
-- 窄屏会自动隐藏侧栏，改为紧凑状态栏；调整窗口后界面会立即重排。
+- 窄屏或高度不足时会自动隐藏侧栏，改为紧凑状态栏；调整窗口后界面会立即重排。
+- 底部低语记录固定显示最近 8 行。
 
 ## 项目结构
 
@@ -123,10 +125,17 @@ internal/game/
   model.go              回合、生存、敌人、结局状态机
   level.go              地图生成、视野、寻路
   content.go            剧情、物品、结局文本
-  render.go             自适应 TUI 渲染
+  render.go             渲染核心：样式、画布、文字工具
+  render_title.go       标题与调查简报
+  render_game.go        游戏界面、地图、侧栏、日志
+  render_modal.go       弹层与调查手册
+  render_ending.go      结局画面
   game_test.go          地图/机制/渲染快照测试
 scripts/build-all.sh    七平台交叉编译与校验和（Bash）
 scripts/build.ps1       七平台交叉编译与校验和（PowerShell）
+scripts/targets.txt     交叉编译目标平台清单
+VERSION                 默认版本号
+.github/workflows/ci.yml 跨平台测试与发布构建
 Makefile                常用开发命令
 ```
 
@@ -140,3 +149,7 @@ Makefile                常用开发命令
 ```sh
 GOPROXY=https://goproxy.cn,direct go mod download
 ```
+
+## 许可
+
+本项目采用 MIT License，详见 [LICENSE](LICENSE)。

@@ -1,8 +1,8 @@
 APP      := abyss-echo
-VERSION  ?= 1.0.0
+VERSION  ?= $(shell tr -d '\r' < VERSION)
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 
-.PHONY: build run test dist clean
+.PHONY: build run test vet dist clean
 
 build:
 	@mkdir -p bin
@@ -13,6 +13,9 @@ run:
 
 test:
 	go test ./...
+
+vet:
+	go vet ./...
 
 dist:
 	VERSION=$(VERSION) ./scripts/build-all.sh

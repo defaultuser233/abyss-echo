@@ -1,15 +1,20 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "",
     [string]$Dist = "dist"
 )
 
 $ErrorActionPreference = "Stop"
+$repoRoot = Join-Path $PSScriptRoot ".."
+Set-Location -LiteralPath $repoRoot
+
+if (-not $Version) {
+    $Version = (Get-Content -LiteralPath (Join-Path $repoRoot "VERSION") -Raw).Trim()
+}
 $Version = $Version.Trim()
 $Dist = $Dist.Trim()
 if (-not $Dist) { $Dist = "dist" }
-Set-Location -LiteralPath (Join-Path $PSScriptRoot "..")
 
 $ldflags = "-s -w -X main.version=$Version"
 
@@ -17,15 +22,15 @@ New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 Get-ChildItem -LiteralPath $Dist -File -Filter "abyss-echo_*" |
     Remove-Item -Force
 
-$targets = @(
-    [pscustomobject]@{ OS = "linux";   Arch = "amd64"; Arm = ""  },
-    [pscustomobject]@{ OS = "linux";   Arch = "arm64"; Arm = ""  },
-    [pscustomobject]@{ OS = "linux";   Arch = "arm";   Arm = "7" },
-    [pscustomobject]@{ OS = "darwin";  Arch = "amd64"; Arm = ""  },
-    [pscustomobject]@{ OS = "darwin";  Arch = "arm64"; Arm = ""  },
-    [pscustomobject]@{ OS = "windows"; Arch = "amd64"; Arm = ""  },
-    [pscustomobject]@{ OS = "windows"; Arch = "arm64"; Arm = ""  }
-)
+$targets = Get-Content -LiteralPath (Join-Path $PSScriptRoot "targets.txt") |
+    ForEach-Object { $_.Trim() } |
+    Where-Object { $_ -and -not $_.StartsWith("#") } |
+    ForEach-Object {
+        $fields = $_ -split "\s+"
+        $arm = ""
+        if ($fields.Count -gt 2) { $arm = $fields[2] }
+        [pscustomobject]@{ OS = $fields[0]; Arch = $fields[1]; Arm = $arm }
+    }
 
 Write-Host "Building abyss-echo ${Version}"
 foreach ($target in $targets) {

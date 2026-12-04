@@ -704,6 +704,116 @@ func TestWhisperLogReservesEightRows(t *testing.T) {
 	}
 }
 
+func TestEnemyDoesNotSeeThroughWall(t *testing.T) {
+	m := NewModel(5)
+	m.startRun()
+	m.modal = nil
+
+	l := newLevel(1)
+	for _, x := range []int{2, 3, 4, 5, 7, 8} {
+		l.carve(Pos{X: x, Y: 5})
+	}
+	m.level = l
+	m.player = Pos{X: 5, Y: 5}
+	m.level.ComputeFOV(m.player, m.lightRadius())
+	enemy := &Enemy{Kind: EnemyDeepOne, Pos: Pos{X: 7, Y: 5}, Alert: true, LostSight: 2}
+	m.level.Enemies = []*Enemy{enemy}
+
+	m.advanceTurn()
+	if enemy.Alert {
+		t.Fatal("enemy tracked the player through a wall")
+	}
+}
+
+func TestCompactStatsFitMinimumWidth(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(46, 16)
+
+	app := NewApp(screen, 8)
+	for i := 0; i < 3; i++ {
+		app.model.Handle(ActionConfirm)
+	}
+	app.model.modal = nil
+	app.draw()
+
+	if got := screenText(screen); !strings.Contains(got, "刻印 0/3") {
+		t.Fatalf("compact stats are truncated at minimum width:\n%s", got)
+	}
+}
+
+func TestSidebarHiddenWhenMapIsShort(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 20)
+
+	app := NewApp(screen, 42)
+	for i := 0; i < 3; i++ {
+		app.model.Handle(ActionConfirm)
+	}
+	app.model.modal = nil
+	app.draw()
+
+	text := screenText(screen)
+	if strings.Contains(text, "调查员") {
+		t.Fatalf("sidebar should fall back to compact stats on a short map:\n%s", text)
+	}
+	if !strings.Contains(text, "生命 100") {
+		t.Fatalf("compact stats missing after sidebar fallback:\n%s", text)
+	}
+}
+
+func TestHelpStaysInsideBoxOnShortScreens(t *testing.T) {
+	for _, height := range []int{16, 20} {
+		screen := tcell.NewSimulationScreen("UTF-8")
+		if err := screen.Init(); err != nil {
+			t.Fatalf("init simulation screen: %v", err)
+		}
+		screen.SetSize(100, height)
+
+		app := NewApp(screen, 42)
+		for i := 0; i < 3; i++ {
+			app.model.Handle(ActionConfirm)
+		}
+		app.model.Handle(ActionHelp)
+		app.draw()
+
+		text := screenText(screen)
+		lines := strings.Split(text, "\n")
+		footer, bottom := -1, -1
+		for i, line := range lines {
+			if strings.Contains(line, "Enter / Esc 返回") {
+				footer = i
+			}
+			if strings.Contains(line, "╚") {
+				bottom = i
+			}
+		}
+		if footer < 0 || bottom < 0 {
+			t.Fatalf("%d rows: help box or footer missing:\n%s", height, text)
+		}
+		if footer >= bottom {
+			t.Fatalf("%d rows: help footer overlaps the bottom border (footer %d, border %d)", height, footer, bottom)
+		}
+		if strings.Contains(lines[footer], "深潜") || strings.Contains(lines[footer], "无面") {
+			t.Fatalf("%d rows: help content overlaps the footer:\n%s", height, lines[footer])
+		}
+		if strings.Contains(lines[bottom], "深潜") || strings.Contains(lines[bottom], "无面") {
+			t.Fatalf("%d rows: help content overlaps the bottom border:\n%s", height, lines[bottom])
+		}
+		if strings.Contains(text, "存 在") {
+			t.Fatalf("%d rows: the existence section should be omitted when it cannot fit:\n%s", height, text)
+		}
+		screen.Fini()
+	}
+}
+
 func corridorModel(seed int64) *Model {
 	m := NewModel(seed)
 	m.startRun()

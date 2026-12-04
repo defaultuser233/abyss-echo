@@ -590,7 +590,8 @@ func (m *Model) moveEnemies() {
 			continue
 		}
 
-		sees := distance <= 2 || (distance <= 8 && m.level.Visible[m.level.index(enemy.Pos)])
+		sees := (distance <= 2 && m.level.lineOfSight(enemy.Pos, m.player)) ||
+			(distance <= 8 && m.level.Visible[m.level.index(enemy.Pos)])
 		if enemy.Alert {
 			if sees {
 				enemy.LostSight = 0
