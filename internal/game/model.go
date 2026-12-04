@@ -124,7 +124,6 @@ type Model struct {
 	pages []int
 
 	turn      int
-	steps     int
 	wardTurns int
 	wardFresh bool
 
@@ -170,7 +169,7 @@ func (m *Model) handleTitle(action Action) {
 		m.phase = PhaseIntro
 	case ActionHelp:
 		m.openHelp()
-	case ActionQuit:
+	case ActionQuit, ActionCancel:
 		m.quit = true
 	}
 }
@@ -231,13 +230,17 @@ func (m *Model) handlePlaying(action Action) {
 		m.interact()
 	case ActionHelp:
 		m.openHelp()
-	case ActionQuit:
-		m.modal = &Modal{
-			Kind:   ModalQuit,
-			Title:  "放弃调查",
-			Lines:  []string{"雾港的雾会吞掉你的脚印。", "", "确定要离开这场调查吗？进度不会保存。"},
-			Footer: "Enter / Y 离开   Esc / N 留下",
-		}
+	case ActionQuit, ActionCancel:
+		m.openQuitModal()
+	}
+}
+
+func (m *Model) openQuitModal() {
+	m.modal = &Modal{
+		Kind:   ModalQuit,
+		Title:  "放弃调查",
+		Lines:  []string{"雾港的雾会吞掉你的脚印。", "", "确定要离开这场调查吗？进度不会保存。"},
+		Footer: "Enter / Y 离开   Esc / N 留下",
 	}
 }
 
@@ -316,7 +319,6 @@ func (m *Model) startRun() {
 	m.seals = 0
 	m.pages = nil
 	m.turn = 0
-	m.steps = 0
 	m.wardTurns = 0
 	m.wardFresh = false
 	m.sanTier = 0
@@ -354,7 +356,6 @@ func (m *Model) tryMove(dx, dy int) {
 		return
 	}
 	m.player = target
-	m.steps++
 	m.advanceTurn()
 }
 
@@ -370,7 +371,6 @@ func (m *Model) squeezePast(enemy *Enemy) {
 	m.player = enemy.Pos
 	enemy.Pos = old
 	enemy.Cooldown = maxInt(enemy.Cooldown, 2)
-	m.steps++
 	m.advanceTurn()
 }
 

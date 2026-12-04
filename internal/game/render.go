@@ -276,10 +276,10 @@ func (a *App) drawTitle(b *brush) {
 	menuY := start + 6
 	if menuY < b.h-5 {
 		if b.w >= 78 {
-			b.center(menuY, styleBase, "[ Enter ] 踏入雾港      [ ? ] 调查手册      [ Q ] 离开")
+			b.center(menuY, styleBase, "[ Enter ] 踏入雾港      [ ? ] 调查手册      [ Esc / Q ] 离开")
 		} else {
 			b.center(menuY, styleBase, "[ Enter ] 踏入雾港")
-			b.center(menuY+1, styleDim, "[ ? ] 调查手册    [ Q ] 离开")
+			b.center(menuY+1, styleDim, "[ ? ] 调查手册    [ Esc ] 退出")
 		}
 	}
 
@@ -353,7 +353,15 @@ func (a *App) drawGame(b *brush) {
 		return
 	}
 	b.fill(styleBase)
-	footerY := b.h - 4
+	const logRows = 8
+	rows := logRows
+	if b.h-3-rows < 6 {
+		rows = b.h - 3 - 6
+	}
+	if rows < 3 {
+		rows = 3
+	}
+	footerY := b.h - 1 - rows
 	mapY := 2
 	mapH := footerY - mapY
 	sidebar := b.w >= 88
@@ -426,9 +434,6 @@ func (a *App) drawHeader(b *brush, sidebar bool) {
 		status = fmt.Sprintf("寻找%s。", sealName(m.depth))
 	}
 	b.putClipped(1, 1, b.w-2, styleGreen, status)
-	if sidebar && b.w > 106 {
-		b.right(1, styleFaint, fmt.Sprintf("步数 %d  ·  灯油 %d", m.steps, m.oil))
-	}
 }
 
 func (a *App) drawMap(b *brush, x, y, w, h int, title string) {
@@ -523,6 +528,7 @@ func (a *App) drawMap(b *brush, x, y, w, h int, title string) {
 func (a *App) drawSidebar(b *brush, x, y, w, h int) {
 	m := a.model
 	b.panel(x, y, w, h, styleBorder, stylePanel, "调查员")
+	b = &brush{screen: b.screen, w: b.w, h: y + h - 1}
 	cx := x + 2
 	cw := w - 4
 	cy := y + 1
@@ -531,7 +537,6 @@ func (a *App) drawSidebar(b *brush, x, y, w, h int) {
 	barRow(b, cx, cy+1, cw, "理智", maxInt(0, m.san), MaxSAN, colBlue)
 	barRow(b, cx, cy+2, cw, "灯油", m.oil, MaxOil, colAmber)
 
-	cy += 4
 	sealLine := "刻印 "
 	for i := 0; i < TotalSeals; i++ {
 		if i < m.seals {
@@ -540,19 +545,19 @@ func (a *App) drawSidebar(b *brush, x, y, w, h int) {
 			sealLine += "◇"
 		}
 	}
-	b.put(cx, cy, styleAmber, sealLine)
-	b.put(cx+uniseg.StringWidth(sealLine)+3, cy, styleBase, fmt.Sprintf("圣盐 ✦ %d", m.salt))
 
+	cy += 3
+	b.put(cx, cy, styleAmber, sealLine)
 	cy++
-	b.put(cx, cy, stylePanelDim, fmt.Sprintf("步数 %-4d  残页 ? %d", m.steps, len(m.pages)))
+	b.put(cx, cy, stylePanelDim, fmt.Sprintf("圣盐 ✦ %d   回合 %d", m.salt, m.turn))
 	cy++
-	b.put(cx, cy, stylePanelDim, fmt.Sprintf("方糖 ▫ %d     回合 %d", m.sugar, m.turn))
+	b.put(cx, cy, stylePanelDim, fmt.Sprintf("方糖 ▫ %d   残页 ? %d", m.sugar, len(m.pages)))
+	cy++
 	if m.wardTurns > 0 {
-		cy++
 		b.put(cx, cy, styleAmber, fmt.Sprintf("盐圈 ●●●  %d 回合", m.wardTurns))
+		cy++
 	}
 
-	cy += 2
 	b.put(cx, cy, stylePanelDim, "图 例")
 	b.put(cx+6, cy, stylePanelFaint, strings.Repeat("─", maxInt(0, cw-6)))
 	cy++
@@ -580,15 +585,13 @@ func (a *App) drawSidebar(b *brush, x, y, w, h int) {
 		b.put(lx+2, cy+row, stylePanelDim, entry.name)
 	}
 	cy += 5
-	cy++
 	b.put(cx, cy, stylePanelDim, "操 作")
 	b.put(cx+6, cy, stylePanelFaint, strings.Repeat("─", maxInt(0, cw-6)))
 	cy++
 	controls := []string{
-		"WASD 移动   空格 等待",
-		"F 撒盐    E 残页",
-		"C 方糖    ? 手册",
-		"Enter 阶梯  Q 离开",
+		"WASD 移动  空格 等待",
+		"F 撒盐 E 残页 C 方糖",
+		"Enter 阶梯 Esc/Q 离开",
 	}
 	for _, line := range controls {
 		if cy >= y+h-1 {
@@ -738,7 +741,7 @@ func (a *App) drawHelp(b *brush) {
 			{"食用", "C（消耗一块方糖）"},
 			{"互动", "Enter（站在阶梯上）"},
 			{"手册", "?"},
-			{"离开", "Q（游戏中二次确认）"},
+			{"离开", "Q / Esc（游戏中二次确认）"},
 		}
 		items := [][2]string{
 			{"◈ 刻印", "每层一枚，三枚开门"},
@@ -775,7 +778,7 @@ func (a *App) drawHelp(b *brush) {
 			"移动 WASD/方向键   等待 空格",
 			"撒盐 F 盐圈6回合   阅读 E 残页",
 			"食用 C 方糖        手册 ?",
-			"互动 Enter          离开 Q",
+			"互动 Enter       离开 Q/Esc",
 			"◈ 刻印 每层一枚，集齐三枚开门",
 			"◍ 煤油 照明 / ▫ 方糖 C食用+20",
 			"✦ 圣盐 6回合免伤  ? 残页 E阅读",
@@ -862,8 +865,8 @@ func (a *App) drawEnding(b *brush) {
 		lineY++
 	}
 
-	stats := fmt.Sprintf("抵达 第%s层  ·  刻印 %d/%d  ·  步数 %d  ·  回合 %d",
-		chineseNumber(m.depth), m.seals, TotalSeals, m.steps, m.turn)
+	stats := fmt.Sprintf("抵达 第%s层  ·  刻印 %d/%d  ·  回合 %d",
+		chineseNumber(m.depth), m.seals, TotalSeals, m.turn)
 	b.center(statsY, styleDim, stats)
 	prompt := "R 重新调查    Esc 返回标题    Q 离开"
 	if b.w < 58 {

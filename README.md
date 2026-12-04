@@ -47,7 +47,7 @@ go run . -seed 42
 | `?` / `H` | 调查手册 |
 | `Q` | 放弃调查（游戏中会二次确认） |
 | `R` | 结局画面重新调查 |
-| `Esc` | 返回 / 关闭弹层 |
+| `Esc` | 关卡内放弃调查（二次确认）、关闭弹层 / 返回；标题界面直接退出 |
 | `Ctrl+C` | 立即退出 |
 
 ## 生存规则
@@ -73,7 +73,19 @@ make dist           # 全平台交叉编译 -> dist/
 也可以直接运行脚本：
 
 ```sh
-./scripts/build-all.sh
+./scripts/build-all.sh          # Linux / macOS / Git Bash
+```
+
+Windows PowerShell 使用同一套七平台交叉编译：
+
+```powershell
+.\scripts\build.ps1
+```
+
+可传入版本号：`.\scripts\build.ps1 -Version 1.0.1`。如果被执行策略拦截，可改用：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 ```
 
 产物：
@@ -113,7 +125,8 @@ internal/game/
   content.go            剧情、物品、结局文本
   render.go             自适应 TUI 渲染
   game_test.go          地图/机制/渲染快照测试
-scripts/build-all.sh    七平台交叉编译与校验和
+scripts/build-all.sh    七平台交叉编译与校验和（Bash）
+scripts/build.ps1       七平台交叉编译与校验和（PowerShell）
 Makefile                常用开发命令
 ```
 

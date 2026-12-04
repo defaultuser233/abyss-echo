@@ -648,6 +648,62 @@ func TestMinimumSizeAndTooSmall(t *testing.T) {
 	}
 }
 
+func TestEscQuitsTitleAndConfirmsDuringPlay(t *testing.T) {
+	m := NewModel(3)
+	m.Handle(ActionCancel)
+	if !m.quit {
+		t.Fatal("Esc on the title screen should quit")
+	}
+
+	m = NewModel(3)
+	m.Handle(ActionConfirm)
+	m.Handle(ActionConfirm)
+	m.modal = nil
+	m.Handle(ActionCancel)
+	if m.modal == nil || m.modal.Kind != ModalQuit {
+		t.Fatal("Esc during play should open the quit confirmation")
+	}
+	if m.phase != PhasePlaying || m.quit {
+		t.Fatal("Esc should only confirm the quit, not leave immediately")
+	}
+
+	m.Handle(ActionCancel)
+	if m.modal != nil || m.quit {
+		t.Fatal("Esc in the quit confirmation should keep the run alive")
+	}
+}
+
+func TestWhisperLogReservesEightRows(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 30)
+
+	app := NewApp(screen, 42)
+	for i := 0; i < 3; i++ {
+		app.model.Handle(ActionConfirm)
+	}
+	app.model.modal = nil
+	app.draw()
+
+	lines := strings.Split(screenText(screen), "\n")
+	if len(lines) < 30 {
+		t.Fatalf("screen text rows = %d, want at least 30", len(lines))
+	}
+	divider := -1
+	for i, line := range lines {
+		if strings.Contains(line, "低语记录") {
+			divider = i
+			break
+		}
+	}
+	if divider != 30-9 {
+		t.Fatalf("whisper log divider row = %d, want %d", divider, 30-9)
+	}
+}
+
 func corridorModel(seed int64) *Model {
 	m := NewModel(seed)
 	m.startRun()
