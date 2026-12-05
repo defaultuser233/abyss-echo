@@ -152,12 +152,20 @@ func attackText(kind EnemyKind) string {
 	}
 }
 
-func gateText() []string {
-	return []string{
+func gateText(san int) []string {
+	lines := []string{
 		"三枚刻印在你掌心排成一条直线。",
 		"门缝后透出潮湿的风，像有什么东西在极深的地方翻身。",
-		"门的另一边在等你做出选择。",
 	}
+	switch {
+	case san <= SanityBroken:
+		lines = append(lines, "你的指尖在门板上留下潮湿的指印。你已经分不清是谁在呼吸。")
+	case san <= SanitySteady:
+		lines = append(lines, "你的手在发抖。门后的声音听起来像你自己。")
+	default:
+		lines = append(lines, "你的手很稳。你还能决定门后之物得到什么。")
+	}
+	return append(lines, "门的另一边在等你做出选择。")
 }
 
 func randomWhisper(rng *rand.Rand) string {
@@ -187,6 +195,50 @@ func buildEnding(kind EndingKind) *Ending {
 				"它问了你一个名字。你回答了。",
 				"第二天，渔民在岸边发现一盏熄灭的灯。灯旁有一串脚印，走向海里。",
 				"雾港的雾更浓了。",
+			},
+		}
+	case EndingCrackedDawn:
+		return &Ending{
+			Kind:    kind,
+			Title:   "裂 痕 之 晓",
+			English: "A CRACKED DAWN",
+			Body: []string{
+				"你把三枚刻印按进门槽。潮汐之门合拢时，你听见门后传来一声短促的、属于你自己的惊叫。",
+				"你爬回教堂。天亮了，但光线在墙上裂成细碎的格子，像一张没有拼完的脸。",
+				"渔民说你一直在笑。你记得自己并没有。",
+			},
+		}
+	case EndingHollow:
+		return &Ending{
+			Kind:    kind,
+			Title:   "空 壳 之 证",
+			English: "HOLLOW TESTIMONY",
+			Body: []string{
+				"你的手很稳。三枚刻印依次落位，潮汐之门像一只合上的眼睛。",
+				"你回到雾港，交出一份字迹工整、无人能读懂的调查报告。",
+				"你的身体还在走路、吃饭、点灯。只是每次照镜子，镜中人都比你慢半拍。",
+			},
+		}
+	case EndingEcho:
+		return &Ending{
+			Kind:    kind,
+			Title:   "门 后 的 回 声",
+			English: "THE ECHO BEHIND THE DOOR",
+			Body: []string{
+				"你贴近门缝，听见自己的声音在另一边数着脚步。",
+				"你后退一步，把那句话留在门里。潮汐之门重新沉入黑暗。",
+				"你没有得到答案，但也没有交出名字。雾港的雾依然很浓。",
+			},
+		}
+	case EndingThreshold:
+		return &Ending{
+			Kind:    kind,
+			Title:   "门 前 之 狂",
+			English: "MADNESS AT THE THRESHOLD",
+			Body: []string{
+				"三枚刻印在你掌心融化成温热的盐。你笑着把额头贴上潮汐之门。",
+				"门没有开。门后有什么东西站了起来，用你的姿势伸了个懒腰。",
+				"第二天，雾港的钟响了三次。每一次都像有人在门里敲。",
 			},
 		}
 	case EndingDeath:

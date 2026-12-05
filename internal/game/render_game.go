@@ -14,57 +14,52 @@ func (a *App) drawGame(b *brush) {
 		return
 	}
 	b.fill(styleBase)
-	const (
-		logRows        = 8
-		sidebarMinRows = 19
-	)
-	rows := logRows
-	if b.h-3-rows < 6 {
-		rows = b.h - 3 - 6
-	}
-	if rows < 3 {
-		rows = 3
-	}
-	footerY := b.h - 1 - rows
-	mapY := 2
-	mapH := footerY - mapY
-	sidebar := b.w >= 88 && mapH >= sidebarMinRows
-	mapX := 1
-	mapW := b.w - 2
-	sideX, sideW := 0, 0
-	if sidebar {
-		sideW = 25
-		sideX = b.w - sideW - 1
-		mapW = sideX - mapX - 3
-		if mapW < 44 {
-			sidebar = false
-			mapW = b.w - 2
-		}
-	}
+	l := computeLayout(b.w, b.h)
 
-	a.drawHeader(b)
+	a.drawHeader(b, l)
 	floor := floorInfoFor(m.depth)
-	title := fmt.Sprintf("%s层 · %s", chineseNumber(m.depth), floor.Name)
-	a.drawMap(b, mapX, mapY, mapW, mapH, title)
-	if sidebar {
-		a.drawSidebar(b, sideX, mapY, sideW, mapH)
+	title := fmt.Sprintf(" 第%s层 · %s ", chineseNumber(m.depth), floor.Name)
+	a.drawMap(b, l, title)
+	if l.tier != tierCompact {
+		a.drawSidebar(b, l)
 	}
-	a.drawFooter(b, footerY, sidebar, rows)
+	a.drawLogPanel(b, l)
 }
 
-func (a *App) drawHeader(b *brush) {
+func (a *App) drawHeader(b *brush, l screenLayout) {
 	m := a.model
-	left := "◈ 深渊回响"
-	b.put(1, 0, styleBone, left)
-	x := 1 + uniseg.StringWidth(left)
-	if b.w > 96 {
-		b.put(x, 0, styleFaint, "  /  雾港调查记录")
+	brand := styleGold
+	if m.flash > 0 {
+		brand = styleBlood
+	}
+	b.put(1, 0, brand, "◈ 深渊回响")
+	if b.w > 78 {
+		b.put(1+uniseg.StringWidth("◈ 深渊回响"), 0, styleFaint, "  //  ECHOES OF THE ABYSS")
+	}
+	floor := floorInfoFor(m.depth)
+	b.right(0, styleCyan.Dim(true), fmt.Sprintf("第%s层 · %s ", chineseNumber(m.depth), floor.Name))
+
+	if l.tier == tierCompact {
+		drawCompactStats(b, 1, m)
+		return
 	}
 
-	floor := floorInfoFor(m.depth)
-	right := fmt.Sprintf("第%s层 · %s", chineseNumber(m.depth), floor.Name)
-	b.right(0, styleDim, right)
+	status, statusStyle := a.statusLine()
+	if b.w > 72 {
+		right := fmt.Sprintf("回合 %d  ·  灯油 %d/%d", m.turn, m.oil, MaxOil)
+		if m.wardTurns > 0 {
+			right = fmt.Sprintf("盐圈 %d  ·  灯油 %d/%d", m.wardTurns, m.oil, MaxOil)
+		}
+		rightW := uniseg.StringWidth(right) + 2
+		b.putClipped(1, 1, b.w-2-rightW, statusStyle, status)
+		b.right(1, styleFaint, right)
+		return
+	}
+	b.putClipped(1, 1, b.w-2, statusStyle, status)
+}
 
+func (a *App) statusLine() (string, tcell.Style) {
+	m := a.model
 	dir := ""
 	if m.level.StairsKnown {
 		dir = directionName(m.player, m.level.Stairs)
@@ -78,128 +73,245 @@ func (a *App) drawHeader(b *brush) {
 		gateHint = fmt.Sprintf("潮汐之门在%s。", dir)
 	}
 	gate := m.depth == TotalSeals
-	status := ""
+	if m.player != m.level.Stairs && m.level.tile(m.player) == TileAltar {
+		return "你站在黑曜石祭坛上。按 Enter 交易。", styleViolet.Bold(true)
+	}
 	switch {
 	case m.player == m.level.Stairs && gate && m.seals == TotalSeals:
-		status = "你站在潮汐之门前。按 Enter 做出选择。"
+		return "你站在潮汐之门前。按 Enter 做出选择。", styleGold
 	case m.player == m.level.Stairs && gate:
-		status = fmt.Sprintf("潮汐之门还缺%s。", sealName(m.depth))
+		return fmt.Sprintf("潮汐之门还缺%s。", sealName(m.depth)), styleRed
 	case m.player == m.level.Stairs && m.level.SealTaken:
-		status = "你站在阶梯上。按 Enter 下潜。"
+		return "你站在阶梯上。按 Enter 下潜。", styleGreen
 	case m.player == m.level.Stairs:
-		status = fmt.Sprintf("盐晶封住了阶梯。还需要%s。", sealName(m.depth))
+		return fmt.Sprintf("盐晶封住了阶梯。还需要%s。", sealName(m.depth)), styleRed
 	case gate && m.seals == TotalSeals:
-		status = "三枚刻印归位。" + gateHint
+		return "三枚刻印归位。" + gateHint, styleCyan
 	case gate:
-		status = gateHint
+		return gateHint, styleDim
 	case m.level.SealTaken:
-		status = "封印已松动。" + stairsHint
+		return "封印已松动。" + stairsHint, styleGreen
 	default:
-		status = fmt.Sprintf("寻找%s。", sealName(m.depth))
+		return fmt.Sprintf("寻找%s。", sealName(m.depth)), styleDim
 	}
-	b.putClipped(1, 1, b.w-2, styleGreen, status)
 }
 
-func (a *App) drawMap(b *brush, x, y, w, h int, title string) {
+func (a *App) drawMap(b *brush, l screenLayout, title string) {
 	m := a.model
-	l := m.level
-	b.panel(x, y, w, h, depthBorder(m.depth), tcell.StyleDefault.Background(colMapBg).Foreground(colText), title)
-	vw, vh := w-2, h-2
+	lv := m.level
+	border := depthBorder(m.depth)
+	if m.san <= 25 {
+		border = styleBase.Foreground(colWhisper).Dim(true)
+	}
+	if m.flash > 0 {
+		border = styleRed.Bold(true)
+	}
+	b.panel(l.mapX, l.mapY, l.mapW, l.mapH, border, tcell.StyleDefault.Background(colMapBg).Foreground(colText), title)
+	vw, vh := l.mapW-2, l.mapH-2
 	if vw < 1 || vh < 1 {
 		return
 	}
-	camX := cameraOrigin(m.player.X, vw, l.Width)
-	camY := cameraOrigin(m.player.Y, vh, l.Height)
-	ox, oy := x+1, y+1
+	camX := cameraOrigin(m.player.X, vw, lv.Width)
+	camY := cameraOrigin(m.player.Y, vh, lv.Height)
+	ox, oy := l.mapX+1, l.mapY+1
+	radius := m.lightRadius()
+	corrupt := []string{"§", "¤", "‡", "†", "¶", "Ø", "Æ", "¥"}
 
 	for sy := 0; sy < vh; sy++ {
 		wy := camY + sy
-		if wy < 0 || wy >= l.Height {
+		if wy < 0 || wy >= lv.Height {
 			continue
 		}
 		for sx := 0; sx < vw; sx++ {
 			wx := camX + sx
-			if wx < 0 || wx >= l.Width {
+			if wx < 0 || wx >= lv.Width {
 				continue
 			}
 			p := Pos{X: wx, Y: wy}
-			i := l.index(p)
+			i := lv.index(p)
 			gx := ox + sx
 			gy := oy + sy
-			visible := l.Visible[i]
-			seen := l.Seen[i]
+			visible := lv.Visible[i]
+			seen := lv.Seen[i]
+			dist := maxInt(absInt(wx-m.player.X), absInt(wy-m.player.Y))
+			far := visible && dist >= radius-1 && dist > 2
 
 			style := depthFloorStyle(m.depth, visible)
-			glyph := ""
+			glyph := "·"
+			tile := lv.tile(p)
 			if visible {
-				if l.tile(p) == TileWall {
+				switch tile {
+				case TileWall:
 					glyph = "▓"
 					style = depthWallStyle(m.depth, true)
-				} else {
-					glyph = "·"
+				case TileDoorClosed:
+					glyph = "+"
+					style = styleBase.Foreground(colAmber)
+				case TileDoorOpen:
+					glyph = "/"
+					style = styleBase.Foreground(colDim)
+				case TileWater:
+					glyph = "~"
+					style = styleBase.Foreground(colWater)
+				case TileAltar:
+					glyph = "&"
+					style = styleBase.Foreground(colViolet).Bold(true)
 				}
 			} else if seen {
-				if l.tile(p) == TileWall {
+				switch tile {
+				case TileWall:
 					glyph = "▒"
 					style = depthWallStyle(m.depth, false)
+				case TileDoorClosed:
+					glyph = "+"
+					style = styleBase.Foreground(colAmber).Dim(true)
+				case TileDoorOpen:
+					glyph = "/"
+					style = styleBase.Foreground(colDim).Dim(true)
+				case TileWater:
+					glyph = "~"
+					style = styleBase.Foreground(colWater).Dim(true)
+				case TileAltar:
+					glyph = "&"
+					style = styleBase.Foreground(colViolet).Dim(true)
+				default:
+					glyph = ""
 				}
+			} else {
+				glyph = ""
 			}
-
+			if far && glyph != "" {
+				style = style.Dim(true)
+			}
+			if visible && m.san <= 25 && lv.tile(p) == TileWall && glitchAt(wx, wy, m.turn) {
+				glyph = corrupt[positiveMod(int64(wx*31+wy*17), int64(len(corrupt)))]
+				style = styleBase.Foreground(colWhisper).Dim(true)
+			}
+			if !visible && m.san <= 30 && seen && glyph == "" && glitchAt(wx, wy, m.turn) {
+				glyph = corrupt[positiveMod(int64(wx*31+wy*17), int64(len(corrupt)))]
+				style = styleBase.Foreground(colWhisper).Dim(true)
+			}
 			if glyph != "" {
 				b.put(gx, gy, style, glyph)
 			}
-			if p == l.Stairs && (visible || l.StairsKnown) {
-				stairStyle := styleBase.Foreground(colAmber)
-				if !visible {
-					stairStyle = stairStyle.Dim(true)
-				}
-				b.put(gx, gy, stairStyle, ">")
-			}
+		}
+	}
 
-			if item := l.itemAt(p); item != nil && (visible || seen) {
-				itemStyle := itemStyle(item.Kind)
-				if !visible {
-					itemStyle = itemStyle.Dim(true)
+	if m.wardTurns > 0 {
+		ring := styleBase.Foreground(colGreen).Dim(true)
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				if dx == 0 && dy == 0 {
+					continue
 				}
-				b.put(gx, gy, itemStyle, itemGlyph(item.Kind))
-			}
-
-			if enemy := l.enemyAt(p); enemy != nil && visible {
-				enemyStyle := enemyStyle(enemy.Kind)
-				if enemy.Stun > 0 {
-					enemyStyle = enemyStyle.Dim(true)
+				wp := Pos{X: m.player.X + dx, Y: m.player.Y + dy}
+				if !lv.walkable(wp) || !lv.Visible[lv.index(wp)] {
+					continue
 				}
-				b.put(gx, gy, enemyStyle, enemyGlyph(enemy.Kind))
-			}
-
-			if m.san <= 18 && !visible && seen && glyph == "" && glitchAt(wx, wy, m.turn) {
-				b.put(gx, gy, styleBase.Foreground(colWhisper).Dim(true), "?")
+				gx := ox + wp.X - camX
+				gy := oy + wp.Y - camY
+				if gx >= ox && gx < ox+vw && gy >= oy && gy < oy+vh {
+					b.put(gx, gy, ring, "·")
+				}
 			}
 		}
+	}
+
+	for _, item := range lv.Items {
+		visible := lv.Visible[lv.index(item.Pos)]
+		seen := lv.Seen[lv.index(item.Pos)]
+		if !visible && !seen {
+			continue
+		}
+		gx := ox + item.Pos.X - camX
+		gy := oy + item.Pos.Y - camY
+		if gx < ox || gx >= ox+vw || gy < oy || gy >= oy+vh {
+			continue
+		}
+		style := itemStyle(item.Kind)
+		if !visible {
+			style = style.Dim(true)
+		}
+		b.put(gx, gy, style, itemGlyph(item.Kind))
+	}
+
+	if p := lv.Stairs; lv.Visible[lv.index(p)] || lv.StairsKnown {
+		gx := ox + p.X - camX
+		gy := oy + p.Y - camY
+		if gx >= ox && gx < ox+vw && gy >= oy && gy < oy+vh {
+			style := styleGold
+			if !lv.Visible[lv.index(p)] {
+				style = styleAmber.Dim(true)
+			}
+			b.put(gx, gy, style, ">")
+		}
+	}
+
+	for _, enemy := range lv.Enemies {
+		if !lv.Visible[lv.index(enemy.Pos)] {
+			continue
+		}
+		gx := ox + enemy.Pos.X - camX
+		gy := oy + enemy.Pos.Y - camY
+		if gx < ox || gx >= ox+vw || gy < oy || gy >= oy+vh {
+			continue
+		}
+		style := enemyStyle(enemy.Kind)
+		dist := manhattan(m.player, enemy.Pos)
+		if enemy.Stun > 0 {
+			style = style.Dim(true)
+		} else if enemy.Alert && dist <= 1 {
+			style = styleBase.Foreground(colBone).Background(colBlood).Bold(true)
+		} else if enemy.Alert {
+			style = style.Bold(true)
+		}
+		b.put(gx, gy, style, enemyGlyph(enemy.Kind))
 	}
 
 	px := ox + m.player.X - camX
 	py := oy + m.player.Y - camY
 	if px >= ox && px < ox+vw && py >= oy && py < oy+vh {
-		playerStyle := styleBone
+		playerStyle := styleGold
 		if m.san <= 25 {
-			playerStyle = playerStyle.Foreground(colWhisper)
+			playerStyle = styleBase.Foreground(colWhisper).Bold(true)
 		}
 		b.put(px, py, playerStyle, "@")
 	}
 }
 
-func (a *App) drawSidebar(b *brush, x, y, w, h int) {
+func (a *App) drawSidebar(b *brush, l screenLayout) {
 	m := a.model
-	b.panel(x, y, w, h, styleBorder, stylePanel, "调查员")
-	b = &brush{screen: b.screen, w: b.w, h: y + h - 1}
-	cx := x + 2
-	cw := w - 4
-	cy := y + 1
+	b.panel(l.sideX, l.sideY, l.sideW, l.sideH, styleBorder, stylePanel, "◈ 调查员")
+	cb := &brush{screen: b.screen, w: b.w, h: l.sideY + l.sideH - 1}
+	cx := l.sideX + 2
+	cw := l.sideW - 4
+	cy := l.sideY + 1
+	bottom := l.sideY + l.sideH - 1
 
-	barRow(b, cx, cy, cw, "生命", m.hp, StartHP, colRed)
-	barRow(b, cx, cy+1, cw, "理智", maxInt(0, m.san), MaxSAN, colBlue)
-	barRow(b, cx, cy+2, cw, "灯油", m.oil, MaxOil, colAmber)
+	put := func(style tcell.Style, text string) bool {
+		if cy >= bottom {
+			return false
+		}
+		cb.putClipped(cx, cy, cw, style, text)
+		cy++
+		return true
+	}
+	blank := func() { cy++ }
+
+	if !put(stylePanelGold, "深度 "+depthPips(m.depth)) {
+		return
+	}
+
+	barRow(cb, cx, cy, cw, "生命", m.hp, m.maxHP, colRed)
+	cy++
+	barRow(cb, cx, cy, cw, "理智", maxInt(0, m.san), MaxSAN, colBlue)
+	cy++
+	oilColor := colAmber
+	if !m.lampOn {
+		oilColor = colBone
+	}
+	barRow(cb, cx, cy, cw, "灯油", m.oil, MaxOil, oilColor)
+	cy++
 
 	sealLine := "刻印 "
 	for i := 0; i < TotalSeals; i++ {
@@ -209,106 +321,96 @@ func (a *App) drawSidebar(b *brush, x, y, w, h int) {
 			sealLine += "◇"
 		}
 	}
-
-	cy += 3
-	b.put(cx, cy, styleAmber, sealLine)
-	cy++
-	b.put(cx, cy, stylePanelDim, fmt.Sprintf("圣盐 ✦ %d   回合 %d", m.salt, m.turn))
-	cy++
-	b.put(cx, cy, stylePanelDim, fmt.Sprintf("方糖 ▫ %d   残页 ? %d", m.sugar, len(m.pages)))
-	cy++
+	if !put(stylePanelGold, sealLine) {
+		return
+	}
+	if !put(stylePanelDim, fmt.Sprintf("方糖 ▫ %d", m.sugar)) {
+		return
+	}
+	if !put(stylePanelDim, fmt.Sprintf("圣盐 ✦ %d", m.salt)) {
+		return
+	}
+	if !put(stylePanelDim, fmt.Sprintf("残页 ? %d", len(m.pages))) {
+		return
+	}
+	if !put(stylePanelGold, fmt.Sprintf("回合 %d", m.turn)) {
+		return
+	}
 	if m.wardTurns > 0 {
-		b.put(cx, cy, styleAmber, fmt.Sprintf("盐圈 ●●●  %d 回合", m.wardTurns))
-		cy++
+		put(stylePanelCyan, fmt.Sprintf("盐圈 ● %d 回合", m.wardTurns))
+	}
+	blank()
+
+	if cy+2 < bottom {
+		put(stylePanelGold, "─ 异界威胁 ─")
+		shown := 0
+		for _, enemy := range m.level.Enemies {
+			if shown >= 3 || cy >= bottom-1 {
+				break
+			}
+			if !m.level.Visible[m.level.index(enemy.Pos)] {
+				continue
+			}
+			state := "游荡"
+			style := enemyStyle(enemy.Kind)
+			switch {
+			case enemy.Stun > 0:
+				state = "停顿"
+				style = stylePanelDim
+			case enemy.Alert:
+				state = "追猎"
+				style = stylePanelRed
+			}
+			put(style, fmt.Sprintf("%s %s  %s", enemyGlyph(enemy.Kind), enemyName(enemy.Kind), state))
+			shown++
+		}
+		if shown == 0 {
+			put(stylePanelDim, "灯影之外，暂无活物。")
+		}
+		blank()
 	}
 
-	b.put(cx, cy, stylePanelDim, "图 例")
-	b.put(cx+6, cy, stylePanelFaint, strings.Repeat("─", maxInt(0, cw-6)))
-	cy++
-	legend := []struct {
-		glyph string
-		name  string
-		style tcell.Style
-	}{
-		{"@", "你", styleBone},
-		{"◈", "刻印", styleAmber},
-		{">", "阶梯", styleAmber},
-		{"◍", "煤油", styleAmber},
-		{"▫", "方糖", styleViolet},
-		{"✦", "圣盐", styleBone},
-		{"?", "残页", styleCyan},
-		{"☨", "低语者", styleWhisper},
-		{"ψ", "深潜者", styleGreen},
-		{"≈", "无面者", styleRed},
-	}
-	for i, entry := range legend {
-		col := i % 2
-		row := i / 2
-		lx := cx + col*(cw/2)
-		b.put(lx, cy+row, entry.style, entry.glyph)
-		b.put(lx+2, cy+row, stylePanelDim, entry.name)
-	}
-	cy += 5
-	b.put(cx, cy, stylePanelDim, "操 作")
-	b.put(cx+6, cy, stylePanelFaint, strings.Repeat("─", maxInt(0, cw-6)))
-	cy++
-	controls := []string{
-		"WASD 移动  空格 等待",
-		"F 撒盐 E 残页 C 方糖",
-		"Enter 阶梯 Esc/Q 离开",
-	}
-	for _, line := range controls {
-		if cy >= y+h-1 {
-			break
-		}
-		b.putClipped(cx, cy, cw, stylePanelDim, line)
-		cy++
+	if cy+2 < bottom {
+		put(stylePanelDim, "WASD 移动  空格 等待")
+		put(stylePanelDim, "T 提灯  F 撒盐  E 残页")
+		put(stylePanelDim, "C 方糖  ? 手册  Esc")
 	}
 }
 
-func (a *App) drawFooter(b *brush, y int, sidebar bool, rows int) {
+func (a *App) drawLogPanel(b *brush, l screenLayout) {
 	m := a.model
-	if sidebar {
-		b.put(1, y, styleFaint, strings.Repeat("─", b.w-2))
-		b.put(2, y, styleDim, " 低语记录 ")
-		b.right(y, styleFaint, fmt.Sprintf("刻印 %d/%d ", m.seals, TotalSeals))
-	} else {
-		drawCompactStats(b, y, m)
-		switch {
-		case m.wardTurns > 0 && b.w >= 52:
-			b.right(y, styleAmber, fmt.Sprintf("盐圈 %d", m.wardTurns))
-		case len(m.pages) > 0 && m.sugar > 0 && b.w >= 72:
-			b.right(y, styleFaint, "E 残页  C 方糖  ? 手册")
-		case len(m.pages) > 0 && b.w >= 72:
-			b.right(y, styleFaint, "E 阅读残页  ? 手册")
-		case len(m.pages) > 0 && b.w >= 60:
-			b.right(y, styleFaint, "E 阅读  ? 手册")
-		case m.sugar > 0 && b.w >= 60:
-			b.right(y, styleFaint, "C 方糖  ? 手册")
-		case b.w >= 72:
-			b.right(y, styleFaint, "WASD 移动  F 撒盐  ? 手册")
-		case b.w >= 52:
-			b.right(y, styleFaint, "? 手册")
-		}
+	border := styleBorder
+	if m.san <= 25 {
+		border = styleBase.Foreground(colWhisper).Dim(true)
 	}
-	if rows < 1 {
-		return
+	if m.flash > 0 {
+		border = styleRed
 	}
-	drawLogs(b, m.messages, 2, y+1, b.w-4, rows)
+	b.panel(l.logX, l.logY, l.logW, l.logH, border, stylePanel, "低语记录 // WHISPERS")
+	label := fmt.Sprintf("声 %d  刻印 %d/%d ", m.noise, m.seals, TotalSeals)
+	labelW := uniseg.StringWidth(label)
+	if start := l.logX + l.logW - 1 - labelW; start > l.logX+2 {
+		b.put(start, l.logY, styleFaint, label)
+	}
+	drawLogs(b, m.messages, l.logX+2, l.logY+1, l.logW-4, l.logRows)
 }
 
 func drawCompactStats(b *brush, y int, m *Model) {
+	oilStyle := styleAmber
+	if !m.lampOn {
+		oilStyle = styleBone
+	}
 	stats := []struct {
 		text  string
 		style tcell.Style
 	}{
 		{fmt.Sprintf("生命 %d", maxInt(0, m.hp)), styleRed},
 		{fmt.Sprintf("理智 %d", maxInt(0, m.san)), styleBlue},
-		{fmt.Sprintf("灯油 %d", m.oil), styleAmber},
+		{fmt.Sprintf("灯油 %d/%d", m.oil, MaxOil), oilStyle},
 		{fmt.Sprintf("盐 %d", m.salt), styleBone},
-		{fmt.Sprintf("刻印 %d/%d", m.seals, TotalSeals), styleAmber},
+		{fmt.Sprintf("刻印 %d/%d", m.seals, TotalSeals), styleGold},
 	}
-	available := b.w - 4
+	available := b.w - 2
 	gap := "  "
 	width := 0
 	for i, stat := range stats {
@@ -325,40 +427,53 @@ func drawCompactStats(b *brush, y int, m *Model) {
 		stats = append(stats[:3], stats[4])
 	}
 
-	x := 2
+	x := 1
 	for i, stat := range stats {
 		if i > 0 {
-			x = b.putClipped(x, y, b.w-2-x, styleDim, gap)
+			x = b.putClipped(x, y, b.w-1-x, styleDim, gap)
 		}
-		x = b.putClipped(x, y, b.w-2-x, stat.style, stat.text)
+		x = b.putClipped(x, y, b.w-1-x, stat.style, stat.text)
 	}
 }
 
 type logLine struct {
-	text string
-	tone Tone
+	prefix string
+	text   string
+	tone   Tone
 }
 
 func drawLogs(b *brush, messages []Message, x, y, width, rows int) {
-	if width < 6 || rows < 1 {
+	if width < 10 || rows < 1 {
 		return
+	}
+	prefixW := 7
+	textW := width - prefixW - 1
+	if textW < 8 {
+		prefixW = 0
+		textW = width
 	}
 	lines := make([]logLine, 0, rows)
 	for i := len(messages) - 1; i >= 0 && len(lines) < rows; i-- {
-		wrapped := wrapText(messages[i].Text, width-2)
+		wrapped := wrapText(messages[i].Text, textW)
 		for j := len(wrapped) - 1; j >= 0 && len(lines) < rows; j-- {
 			if wrapped[j] == "" {
 				continue
 			}
-			lines = append(lines, logLine{text: wrapped[j], tone: messages[i].Tone})
+			prefix := strings.Repeat(" ", prefixW)
+			if j == 0 && prefixW > 0 {
+				prefix = fmt.Sprintf("[T%03d] ", messages[i].Turn)
+			}
+			lines = append(lines, logLine{prefix: prefix, text: wrapped[j], tone: messages[i].Tone})
 		}
 	}
 	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
 		lines[i], lines[j] = lines[j], lines[i]
 	}
 	for i, line := range lines {
-		b.put(x, y+i, styleFaint, "› ")
-		b.putClipped(x+2, y+i, width-2, toneStyle(line.tone), line.text)
+		if prefixW > 0 {
+			b.put(x, y+i, styleFaint, line.prefix)
+		}
+		b.putClipped(x+prefixW, y+i, textW, toneStyle(line.tone), line.text)
 	}
 }
 
@@ -410,15 +525,6 @@ func barRow(b *brush, x, y, width int, label string, value, maxValue int, color 
 	b.put(barX+barW+1, y, stylePanel, fmt.Sprintf("%3d", maxInt(0, value)))
 }
 
-func drawKV(b *brush, x, y, width int, key, value string, keyStyle, valueStyle tcell.Style) {
-	keyW := 10
-	if width < keyW+6 {
-		keyW = minInt(width/2, 8)
-	}
-	b.putClipped(x, y, keyW, keyStyle, key)
-	b.putClipped(x+keyW, y, maxInt(0, width-keyW-1), valueStyle, value)
-}
-
 func itemGlyph(kind ItemKind) string {
 	switch kind {
 	case ItemOil:
@@ -447,7 +553,7 @@ func itemStyle(kind ItemKind) tcell.Style {
 	case ItemLore:
 		return styleCyan
 	case ItemSeal:
-		return styleAmber.Bold(true)
+		return styleGold
 	default:
 		return styleBase
 	}
@@ -475,6 +581,17 @@ func enemyStyle(kind EnemyKind) tcell.Style {
 	}
 }
 
+func enemyName(kind EnemyKind) string {
+	switch kind {
+	case EnemyWhisperer:
+		return "低语者"
+	case EnemyDeepOne:
+		return "深潜者"
+	default:
+		return "无面者"
+	}
+}
+
 func cameraOrigin(player, view, world int) int {
 	if world <= view {
 		return -((view - world) / 2)
@@ -493,11 +610,11 @@ func depthWallStyle(depth int, visible bool) tcell.Style {
 	var color tcell.Color
 	switch depth {
 	case 1:
-		color = tcell.NewHexColor(0x52646d)
+		color = tcell.NewHexColor(0x536b79)
 	case 2:
-		color = tcell.NewHexColor(0x536353)
+		color = tcell.NewHexColor(0x536b55)
 	default:
-		color = tcell.NewHexColor(0x5b4d6a)
+		color = tcell.NewHexColor(0x635379)
 	}
 	style := tcell.StyleDefault.Background(colMapBg).Foreground(color)
 	if !visible {
@@ -510,11 +627,11 @@ func depthFloorStyle(depth int, visible bool) tcell.Style {
 	var color tcell.Color
 	switch depth {
 	case 1:
-		color = tcell.NewHexColor(0x727d75)
+		color = tcell.NewHexColor(0x7a8a84)
 	case 2:
-		color = tcell.NewHexColor(0x687760)
+		color = tcell.NewHexColor(0x708764)
 	default:
-		color = tcell.NewHexColor(0x71647e)
+		color = tcell.NewHexColor(0x7d6a90)
 	}
 	style := tcell.StyleDefault.Background(colMapBg).Foreground(color)
 	if !visible {
@@ -524,7 +641,7 @@ func depthFloorStyle(depth int, visible bool) tcell.Style {
 }
 
 func depthBorder(depth int) tcell.Style {
-	color := colFaint
+	color := colCyan
 	switch depth {
 	case 2:
 		color = colGreen
@@ -541,4 +658,3 @@ func glitchAt(x, y, turn int) bool {
 	}
 	return h%79 == 0
 }
-

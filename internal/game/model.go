@@ -9,7 +9,7 @@ const (
 	StartHP        = 100
 	StartSAN       = 100
 	StartOil       = 90
-	MaxOil         = 120
+	MaxOil         = 100
 	MaxSAN         = 100
 	MaxSalt        = 3
 	TotalSeals     = 3
@@ -17,6 +17,9 @@ const (
 	SqueezeSANCost = 8
 	WardTurns      = 6
 	FloorHeal      = 15
+	SanitySteady   = 50
+	SanityBroken   = 25
+	GateAuraRadius = 4
 )
 
 type Action int
@@ -33,6 +36,7 @@ const (
 	ActionUseSalt
 	ActionReadPage
 	ActionEatSugar
+	ActionToggleLamp
 	ActionHelp
 	ActionQuit
 	ActionRestart
@@ -58,6 +62,7 @@ const (
 )
 
 type Message struct {
+	Turn int
 	Text string
 	Tone Tone
 }
@@ -70,6 +75,7 @@ const (
 	ModalFloor
 	ModalQuit
 	ModalGate
+	ModalAltar
 )
 
 type ModalOption struct {
@@ -93,6 +99,10 @@ const (
 	EndingEmbrace
 	EndingDeath
 	EndingMadness
+	EndingCrackedDawn
+	EndingHollow
+	EndingEcho
+	EndingThreshold
 )
 
 type Ending struct {
@@ -116,8 +126,11 @@ type Model struct {
 	player Pos
 
 	hp    int
+	maxHP int
 	san   int
 	oil   int
+	lampOn bool
+	noise  int
 	salt  int
 	sugar int
 	seals int
@@ -128,6 +141,18 @@ type Model struct {
 	wardFresh bool
 
 	messages []Message
+
+	menuIndex   int
+	helpPage    int
+	introScroll int
+	endScroll   int
+	flash       int
+
+	SaveAvailable   bool
+	SaveEnabled     bool
+	loadRequested   bool
+	saveRequested   bool
+	deleteRequested bool
 
 	sanTier         int
 	oilWarned       bool
@@ -141,6 +166,28 @@ func NewModel(seed int64) *Model {
 		seed:  seed,
 		phase: PhaseTitle,
 	}
+}
+
+func (m *Model) Phase() Phase {
+	return m.phase
+}
+
+func (m *Model) ConsumeLoadRequest() bool {
+	requested := m.loadRequested
+	m.loadRequested = false
+	return requested
+}
+
+func (m *Model) ConsumeSaveRequest() bool {
+	requested := m.saveRequested
+	m.saveRequested = false
+	return requested
+}
+
+func (m *Model) ConsumeDeleteRequest() bool {
+	requested := m.deleteRequested
+	m.deleteRequested = false
+	return requested
 }
 
 func (m *Model) Handle(action Action) {
@@ -164,9 +211,41 @@ func (m *Model) Handle(action Action) {
 }
 
 func (m *Model) handleTitle(action Action) {
+	items := 3
+	if m.SaveAvailable {
+		items = 4
+	}
+	if m.menuIndex >= items {
+		m.menuIndex = items - 1
+	}
 	switch action {
+	case ActionUp:
+		m.menuIndex = (m.menuIndex + items - 1) % items
+	case ActionDown:
+		m.menuIndex = (m.menuIndex + 1) % items
 	case ActionConfirm, ActionWait:
-		m.phase = PhaseIntro
+		index := m.menuIndex
+		if m.SaveAvailable {
+			switch index {
+			case 0:
+				m.loadRequested = true
+			case 1:
+				m.phase = PhaseIntro
+			case 2:
+				m.openHelp()
+			default:
+				m.quit = true
+			}
+		} else {
+			switch index {
+			case 0:
+				m.phase = PhaseIntro
+			case 1:
+				m.openHelp()
+			default:
+				m.quit = true
+			}
+		}
 	case ActionHelp:
 		m.openHelp()
 	case ActionQuit, ActionCancel:
@@ -176,9 +255,16 @@ func (m *Model) handleTitle(action Action) {
 
 func (m *Model) handleIntro(action Action) {
 	switch action {
+	case ActionUp:
+		if m.introScroll > 0 {
+			m.introScroll -= 2
+		}
+	case ActionDown:
+		m.introScroll += 2
 	case ActionConfirm, ActionWait:
 		m.startRun()
 	case ActionCancel:
+		m.introScroll = 0
 		m.phase = PhaseTitle
 	case ActionHelp:
 		m.openHelp()
@@ -189,9 +275,16 @@ func (m *Model) handleIntro(action Action) {
 
 func (m *Model) handleEnding(action Action) {
 	switch action {
+	case ActionUp:
+		if m.endScroll > 0 {
+			m.endScroll -= 3
+		}
+	case ActionDown:
+		m.endScroll += 3
 	case ActionRestart:
 		m.startRun()
 	case ActionCancel:
+		m.endScroll = 0
 		m.phase = PhaseTitle
 		m.ending = nil
 	case ActionQuit:
@@ -218,6 +311,7 @@ func (m *Model) handlePlaying(action Action) {
 			"远处有什么拖着脚步经过。你没有回头。",
 			"灯焰伏低，又慢慢站起来。",
 		}
+		m.noise = 1
 		m.log(waits[m.rng.Intn(len(waits))], ToneNormal)
 		m.advanceTurn()
 	case ActionUseSalt:
@@ -226,6 +320,8 @@ func (m *Model) handlePlaying(action Action) {
 		m.usePage()
 	case ActionEatSugar:
 		m.useSugar()
+	case ActionToggleLamp:
+		m.toggleLamp()
 	case ActionConfirm:
 		m.interact()
 	case ActionHelp:
@@ -235,12 +331,65 @@ func (m *Model) handlePlaying(action Action) {
 	}
 }
 
-func (m *Model) openQuitModal() {
+func (m *Model) openAltar() {
 	m.modal = &Modal{
-		Kind:   ModalQuit,
-		Title:  "放弃调查",
-		Lines:  []string{"雾港的雾会吞掉你的脚印。", "", "确定要离开这场调查吗？进度不会保存。"},
-		Footer: "Enter / Y 离开   Esc / N 留下",
+		Kind:  ModalAltar,
+		Title: "黑曜石祭坛",
+		Lines: []string{
+			"祭坛在黑暗中缓慢呼吸，石面上的刻痕像一张饥饿的嘴。",
+			fmt.Sprintf("最大生命 %d   灯油 %d/%d", m.maxHP, m.oil, MaxOil),
+			"它愿意用灯油换取你的一部分生命。",
+		},
+		Options: []ModalOption{
+			{Label: "献上 10 点最大生命，换取 40 灯油"},
+			{Label: "暂不交易"},
+		},
+		Footer: "↑↓ 选择   Enter 确认   Esc 后退",
+	}
+}
+
+func (m *Model) confirmAltar() {
+	if m.modal == nil {
+		return
+	}
+	if m.modal.Selected != 0 {
+		m.modal = nil
+		return
+	}
+	if m.oil >= MaxOil {
+		m.log("灯油已经满了，祭坛对这次交易不感兴趣。", ToneNormal)
+		m.modal = nil
+		return
+	}
+	if m.maxHP <= 30 {
+		m.log("祭坛已经取走了太多生命。它不再回应你。", ToneBad)
+		m.modal = nil
+		return
+	}
+	m.maxHP -= 10
+	if m.hp > m.maxHP {
+		m.hp = m.maxHP
+	}
+	gain := minInt(40, MaxOil-m.oil)
+	m.oil += gain
+	m.noise = 1
+	m.modal = nil
+	m.log(fmt.Sprintf("祭坛吞下你的一部分生命。最大生命 -10，灯油 +%d。", gain), ToneMystic)
+	m.advanceTurn()
+}
+
+func (m *Model) openQuitModal() {
+	options := []ModalOption{{Label: "继续调查"}}
+	if m.SaveEnabled {
+		options = append(options, ModalOption{Label: "保存进度并返回标题"})
+	}
+	options = append(options, ModalOption{Label: "放弃本局并退出"})
+	m.modal = &Modal{
+		Kind:    ModalQuit,
+		Title:   "中断调查",
+		Lines:   []string{"雾港的雾会吞掉你的脚印。", "", "要保存现在的进度，还是把这一局留在这里？"},
+		Options: options,
+		Footer:  "↑↓ 选择   Enter 确认   Esc 继续调查",
 	}
 }
 
@@ -248,8 +397,28 @@ func (m *Model) handleModal(action Action) {
 	switch m.modal.Kind {
 	case ModalQuit:
 		switch action {
+		case ActionUp:
+			m.moveSelection(-1)
+		case ActionDown:
+			m.moveSelection(1)
 		case ActionConfirm:
-			m.quit = true
+			saveIndex := -1
+			if m.SaveEnabled {
+				saveIndex = 1
+			}
+			switch m.modal.Selected {
+			case 0:
+				m.modal = nil
+			case saveIndex:
+				m.modal = nil
+				m.phase = PhaseTitle
+				m.ending = nil
+				m.menuIndex = 0
+				m.saveRequested = true
+			default:
+				m.deleteRequested = true
+				m.quit = true
+			}
 		case ActionCancel:
 			m.modal = nil
 		}
@@ -264,8 +433,26 @@ func (m *Model) handleModal(action Action) {
 		case ActionCancel:
 			m.modal = nil
 		}
+	case ModalAltar:
+		switch action {
+		case ActionUp:
+			m.moveSelection(-1)
+		case ActionDown:
+			m.moveSelection(1)
+		case ActionConfirm:
+			m.confirmAltar()
+		case ActionCancel:
+			m.modal = nil
+		}
 	case ModalHelp:
-		if action == ActionConfirm || action == ActionCancel || action == ActionHelp {
+		switch action {
+		case ActionUp:
+			if m.helpPage > 0 {
+				m.helpPage--
+			}
+		case ActionDown:
+			m.helpPage++
+		case ActionConfirm, ActionCancel, ActionHelp:
 			m.modal = nil
 		}
 	default:
@@ -276,10 +463,11 @@ func (m *Model) handleModal(action Action) {
 }
 
 func (m *Model) openHelp() {
+	m.helpPage = 0
 	m.modal = &Modal{
 		Kind:   ModalHelp,
 		Title:  "调查手册",
-		Footer: "Enter / Esc 返回",
+		Footer: "↑↓ 翻页   Enter / Esc 返回",
 	}
 }
 
@@ -312,8 +500,11 @@ func (m *Model) startRun() {
 	m.modal = nil
 	m.depth = 1
 	m.hp = StartHP
+	m.maxHP = StartHP
 	m.san = StartSAN
 	m.oil = StartOil
+	m.lampOn = true
+	m.noise = 0
 	m.salt = 2
 	m.sugar = 0
 	m.seals = 0
@@ -326,6 +517,10 @@ func (m *Model) startRun() {
 	m.lastBumpTurn = -10
 	m.lastWardLogTurn = -1
 	m.messages = nil
+	m.helpPage = 0
+	m.introScroll = 0
+	m.endScroll = 0
+	m.flash = 0
 
 	m.level = GenerateLevel(1, m.rng)
 	m.player = m.level.Start
@@ -347,15 +542,35 @@ func (m *Model) showFloorModal() {
 
 func (m *Model) tryMove(dx, dy int) {
 	target := Pos{X: m.player.X + dx, Y: m.player.Y + dy}
+	if m.level.tile(target) == TileDoorClosed {
+		m.level.Tiles[m.level.index(target)] = TileDoorOpen
+		m.noise = 4
+		m.log("你推开腐朽的木门，门轴发出刺耳的呻吟。", ToneNormal)
+		m.level.ComputeFOV(m.player, m.lightRadius())
+		m.advanceTurn()
+		return
+	}
 	if !m.level.walkable(target) {
 		m.bump()
 		return
 	}
 	if enemy := m.level.enemyAt(target); enemy != nil {
+		m.noise = 3
 		m.squeezePast(enemy)
 		return
 	}
 	m.player = target
+	switch m.level.tile(target) {
+	case TileWater:
+		m.noise = 5
+		m.log("你涉入漆黑刺骨的地下水，水花声在回廊里久久回荡。", ToneNormal)
+	default:
+		if m.lampOn {
+			m.noise = 2
+		} else {
+			m.noise = 1
+		}
+	}
 	m.advanceTurn()
 }
 
@@ -366,6 +581,7 @@ func (m *Model) squeezePast(enemy *Enemy) {
 	} else {
 		m.hp -= SqueezeHPCost
 		m.san -= SqueezeSANCost
+		m.flash = 2
 		m.log(fmt.Sprintf("你撞进它的怀里，从另一边跌出去。 [-%d 生命 / -%d 理智]", SqueezeHPCost, SqueezeSANCost), ToneBad)
 	}
 	m.player = enemy.Pos
@@ -392,20 +608,36 @@ func (m *Model) advanceTurn() {
 		return
 	}
 	m.turn++
+	if m.flash > 0 {
+		m.flash--
+	}
 
 	beforeOil := m.oil
-	if m.oil > 0 {
-		m.oil--
-	}
-	if beforeOil > 0 && m.oil == 0 {
-		m.log("灯芯爆出最后一点火星。黑暗合拢了。", ToneBad)
-	}
-	if m.oil > 30 {
-		m.oilWarned = false
-	}
-	if m.oil > 0 && m.oil <= 20 && !m.oilWarned {
-		m.log("煤油不多了。灯焰开始发抖。", ToneBad)
-		m.oilWarned = true
+	if m.lampOn {
+		if m.oil > 0 {
+			m.oil--
+		}
+		if beforeOil > 0 && m.oil == 0 {
+			m.lampOn = false
+			m.log("灯芯爆出最后一点火星。黑暗合拢了。", ToneBad)
+		}
+		if m.oil > 30 {
+			m.oilWarned = false
+		}
+		if m.oil > 0 && m.oil <= 20 && !m.oilWarned {
+			m.log("煤油不多了。灯焰开始发抖。", ToneBad)
+			m.oilWarned = true
+		}
+	} else {
+		if m.turn%2 == 0 {
+			m.san--
+		}
+		if m.turn%8 == 0 {
+			m.log("黑暗贴在你的耳后，用你的声音数着步子。", ToneWhisper)
+		}
+		if m.oil > 30 {
+			m.oilWarned = false
+		}
 	}
 
 	m.level.ComputeFOV(m.player, m.lightRadius())
@@ -423,20 +655,15 @@ func (m *Model) advanceTurn() {
 		}
 	}
 
-	if m.oil == 0 {
-		if m.turn%2 == 0 {
-			m.san--
-		}
-		if m.turn%9 == 0 {
-			m.log("黑暗贴在你的耳后，用你的声音数着步子。", ToneWhisper)
-		}
-	}
 	m.ambience()
 	m.updateSanityTier()
 	m.checkEnd()
 }
 
 func (m *Model) lightRadius() int {
+	if !m.lampOn {
+		return 2
+	}
 	switch {
 	case m.oil > 30:
 		return 6
@@ -445,6 +672,22 @@ func (m *Model) lightRadius() int {
 	default:
 		return 2
 	}
+}
+
+func (m *Model) toggleLamp() {
+	if !m.lampOn && m.oil <= 0 {
+		m.log("灯油已经干涸，无法拧亮提灯。", ToneBad)
+		return
+	}
+	m.lampOn = !m.lampOn
+	m.noise = 1
+	if m.lampOn {
+		m.log("你拧亮黄铜提灯，火光把阴影逼退了几步。", ToneGood)
+	} else {
+		m.log("你掩住灯罩，把自己交给黑暗（视野缩小，但更难被看见）。", ToneNormal)
+	}
+	m.level.ComputeFOV(m.player, m.lightRadius())
+	m.advanceTurn()
 }
 
 func (m *Model) checkPickups() {
@@ -474,8 +717,9 @@ func (m *Model) pickUp(item *Item) bool {
 			m.log("灯油还是满的。你没有打开这一罐。", ToneNormal)
 			return false
 		}
-		m.oil = minInt(MaxOil, m.oil+30)
-		m.log("你拾起一罐煤油。灯焰重新挺直了脊背。 (+30 灯油)", ToneGood)
+		gain := minInt(30, MaxOil-m.oil)
+		m.oil += gain
+		m.log(fmt.Sprintf("你拾起一罐煤油。灯焰重新挺直了脊背。 (+%d 灯油)", gain), ToneGood)
 	case ItemSugar:
 		m.sugar++
 		m.log("你收起一块方糖。按 C 食用：理智未满时恢复 20 点。 (+1 方糖)", ToneGood)
@@ -506,6 +750,7 @@ func (m *Model) usePage() {
 	}
 	pageDepth := m.pages[len(m.pages)-1]
 	m.pages = m.pages[:len(m.pages)-1]
+	m.noise = 1
 	m.san -= 6
 	m.level.RevealStairs()
 	title, lines := lorePage(pageDepth)
@@ -534,6 +779,7 @@ func (m *Model) useSugar() {
 		return
 	}
 	gain := minInt(20, MaxSAN-m.san)
+	m.noise = 1
 	m.sugar--
 	m.san += gain
 	m.log(fmt.Sprintf("你含化一块方糖。甜味把世界暂时按回原位。 (+%d 理智)", gain), ToneGood)
@@ -567,6 +813,7 @@ func (m *Model) moveEnemies() {
 	}
 	lostTrackLogged := false
 	restLogged := false
+	heardLogged := false
 
 	for _, enemy := range m.level.Enemies {
 		if enemy.Stun > 0 {
@@ -592,12 +839,19 @@ func (m *Model) moveEnemies() {
 
 		sees := (distance <= 2 && m.level.lineOfSight(enemy.Pos, m.player)) ||
 			(distance <= 8 && m.level.Visible[m.level.index(enemy.Pos)])
-		if enemy.Alert {
-			if sees {
-				enemy.LostSight = 0
-			} else {
-				enemy.LostSight++
+		if !m.lampOn && distance > 3 {
+			sees = false
+		}
+		heard := m.noise > 0 && distance <= m.noise+1
+		if sees || heard {
+			if heard && !sees && !enemy.Alert && distance <= 8 && !heardLogged {
+				m.log("黑暗里有什么东西朝你的方向侧过了头。", ToneBad)
+				heardLogged = true
 			}
+			enemy.Alert = true
+			enemy.LostSight = 0
+		} else if enemy.Alert {
+			enemy.LostSight++
 			if enemy.LostSight >= 3 || distance > 14 {
 				enemy.Alert = false
 				enemy.LostSight = 0
@@ -607,9 +861,6 @@ func (m *Model) moveEnemies() {
 					lostTrackLogged = true
 				}
 			}
-		} else if sees {
-			enemy.Alert = true
-			enemy.LostSight = 0
 		}
 
 		delete(occupied, enemy.Pos)
@@ -702,6 +953,7 @@ func (m *Model) enemyAttack(enemy *Enemy) {
 	}
 	m.hp -= hpLoss
 	m.san -= sanLoss
+	m.flash = 2
 	enemy.Stun = maxInt(enemy.Stun, 2)
 	enemy.Alert = false
 	enemy.LostSight = 0
@@ -715,6 +967,7 @@ func (m *Model) useSalt() {
 		return
 	}
 	m.salt--
+	m.noise = 5
 	m.wardTurns = WardTurns
 	m.wardFresh = true
 	m.lastWardLogTurn = -1
@@ -772,8 +1025,16 @@ func (m *Model) updateSanityTier() {
 }
 
 func (m *Model) interact() {
-	if m.level == nil || m.player != m.level.Stairs {
-		m.log("这里没有可以互动的阶梯。", ToneNormal)
+	if m.level == nil {
+		return
+	}
+	m.noise = 1
+	if m.player != m.level.Stairs {
+		if m.level.tile(m.player) == TileAltar {
+			m.openAltar()
+			return
+		}
+		m.log("这里没有可以互动的阶梯或祭坛。", ToneNormal)
 		return
 	}
 	if m.depth == TotalSeals {
@@ -784,10 +1045,10 @@ func (m *Model) interact() {
 		m.modal = &Modal{
 			Kind:  ModalGate,
 			Title: "潮汐之门",
-			Lines: gateText(),
+			Lines: gateText(m.san),
 			Options: []ModalOption{
-				{Label: "以三枚刻印封门", Apply: func(m *Model) { m.finish(EndingSeal) }},
-				{Label: "倾听门后的声音", Apply: func(m *Model) { m.finish(EndingEmbrace) }},
+				{Label: "以三枚刻印封门", Apply: func(m *Model) { m.finish(sealEnding(m.san)) }},
+				{Label: "倾听门后的声音", Apply: func(m *Model) { m.finish(listenEnding(m.san)) }},
 			},
 			Footer: "↑↓ 选择   Enter 确认   Esc 后退",
 		}
@@ -802,7 +1063,7 @@ func (m *Model) interact() {
 
 func (m *Model) descend() {
 	m.depth++
-	m.hp = minInt(StartHP, m.hp+FloorHeal)
+	m.hp = minInt(m.maxHP, m.hp+FloorHeal)
 	m.san = minInt(MaxSAN, m.san+3)
 	m.wardTurns = 0
 	m.wardFresh = false
@@ -830,12 +1091,43 @@ func (m *Model) checkEnd() {
 		return
 	}
 	if m.san <= 0 {
+		if m.inGateAura() {
+			m.finish(EndingThreshold)
+			return
+		}
 		m.finish(EndingMadness)
 	}
 }
 
+func (m *Model) inGateAura() bool {
+	if m.level == nil || m.depth != TotalSeals || m.seals != TotalSeals {
+		return false
+	}
+	dx := absInt(m.player.X - m.level.Stairs.X)
+	dy := absInt(m.player.Y - m.level.Stairs.Y)
+	return dx <= GateAuraRadius && dy <= GateAuraRadius
+}
+
+func sealEnding(san int) EndingKind {
+	switch {
+	case san <= SanityBroken:
+		return EndingHollow
+	case san <= SanitySteady:
+		return EndingCrackedDawn
+	default:
+		return EndingSeal
+	}
+}
+
+func listenEnding(san int) EndingKind {
+	if san > SanitySteady {
+		return EndingEcho
+	}
+	return EndingEmbrace
+}
+
 func (m *Model) log(text string, tone Tone) {
-	m.messages = append(m.messages, Message{Text: text, Tone: tone})
+	m.messages = append(m.messages, Message{Turn: m.turn, Text: text, Tone: tone})
 	if len(m.messages) > 40 {
 		m.messages = m.messages[len(m.messages)-40:]
 	}

@@ -36,6 +36,9 @@ func TestGeneratedLevelsAreReachable(t *testing.T) {
 			if seals != 1 {
 				t.Fatalf("depth %d seed %d: got %d seals, want 1", depth, seed, seals)
 			}
+			if level.Altar == (Pos{}) || !level.walkable(level.Altar) {
+				t.Fatalf("depth %d seed %d: invalid altar at %+v", depth, seed, level.Altar)
+			}
 			for _, enemy := range level.Enemies {
 				if !level.walkable(enemy.Pos) {
 					t.Fatalf("depth %d seed %d: enemy on wall at %+v", depth, seed, enemy.Pos)
@@ -245,6 +248,27 @@ func TestThreeFloorSealProgression(t *testing.T) {
 		if m.modal == nil || m.modal.Kind != ModalGate {
 			t.Fatal("three seals should open the gate choice")
 		}
+	}
+}
+
+func TestOilCapacity(t *testing.T) {
+	m := NewModel(5)
+	m.startRun()
+	m.modal = nil
+
+	m.oil = 90
+	if !m.pickUp(&Item{Kind: ItemOil}) {
+		t.Fatal("oil can should be consumed below the cap")
+	}
+	if m.oil != MaxOil {
+		t.Fatalf("oil = %d, want %d", m.oil, MaxOil)
+	}
+
+	if m.pickUp(&Item{Kind: ItemOil}) {
+		t.Fatal("oil can should not be consumed at the cap")
+	}
+	if m.oil != MaxOil {
+		t.Fatalf("oil = %d, want %d", m.oil, MaxOil)
 	}
 }
 
@@ -502,8 +526,119 @@ func TestGateChoicesProduceEndings(t *testing.T) {
 	m.interact()
 	m.Handle(ActionDown)
 	m.Handle(ActionConfirm)
-	if m.phase != PhaseEnding || m.ending == nil || m.ending.Kind != EndingEmbrace {
-		t.Fatal("gate choice 2 did not produce the embrace ending")
+	if m.phase != PhaseEnding || m.ending == nil || m.ending.Kind != EndingEcho {
+		t.Fatal("gate choice 2 at full sanity did not produce the echo ending")
+	}
+}
+
+func TestSanityGateEndings(t *testing.T) {
+	cases := []struct {
+		name   string
+		san    int
+		listen bool
+		want   EndingKind
+	}{
+		{"steady seal", 100, false, EndingSeal},
+		{"shaken seal", 40, false, EndingCrackedDawn},
+		{"broken seal", 20, false, EndingHollow},
+		{"steady listen", 100, true, EndingEcho},
+		{"shaken listen", 40, true, EndingEmbrace},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewModel(13)
+			m.startRun()
+			m.modal = nil
+			m.depth = TotalSeals
+			m.seals = TotalSeals
+			m.player = m.level.Stairs
+			m.san = tc.san
+			m.interact()
+			if m.modal == nil || m.modal.Kind != ModalGate {
+				t.Fatal("expected the gate choice")
+			}
+			if tc.listen {
+				m.Handle(ActionDown)
+			}
+			m.Handle(ActionConfirm)
+			if m.phase != PhaseEnding || m.ending == nil || m.ending.Kind != tc.want {
+				t.Fatalf("ending = %v, want %v", m.ending, tc.want)
+			}
+		})
+	}
+}
+
+func TestMadnessAtTheGateEnding(t *testing.T) {
+	gateModel := func(offset Pos, seals int) *Model {
+		m := NewModel(13)
+		m.startRun()
+		m.modal = nil
+		m.depth = TotalSeals
+		m.seals = seals
+		m.level = GenerateLevel(TotalSeals, m.rng)
+		m.player = Pos{X: m.level.Stairs.X + offset.X, Y: m.level.Stairs.Y + offset.Y}
+		m.san = 0
+		return m
+	}
+
+	for _, offset := range []Pos{{}, {X: 4, Y: -4}, {X: -3, Y: 2}} {
+		m := gateModel(offset, TotalSeals)
+		m.checkEnd()
+		if m.phase != PhaseEnding || m.ending == nil || m.ending.Kind != EndingThreshold {
+			t.Fatalf("madness at offset %+v = %v, want the threshold ending", offset, m.ending)
+		}
+	}
+
+	m := gateModel(Pos{X: 5, Y: 0}, TotalSeals)
+	m.checkEnd()
+	if m.ending == nil || m.ending.Kind != EndingMadness {
+		t.Fatalf("madness outside the gate aura = %v, want the whisper ending", m.ending)
+	}
+
+	m = gateModel(Pos{X: 2, Y: 2}, TotalSeals-1)
+	m.checkEnd()
+	if m.ending == nil || m.ending.Kind != EndingMadness {
+		t.Fatalf("madness without all seals = %v, want the whisper ending", m.ending)
+	}
+
+	m = NewModel(13)
+	m.startRun()
+	m.modal = nil
+	m.san = 0
+	m.checkEnd()
+	if m.ending == nil || m.ending.Kind != EndingMadness {
+		t.Fatalf("ordinary madness = %v, want the whisper ending", m.ending)
+	}
+}
+
+func TestEndingShowsSeed(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 30)
+
+	app := NewApp(screen, 4242)
+	app.model.startRun()
+	app.model.modal = nil
+	app.model.finish(EndingDeath)
+	app.draw()
+	if got := screenText(screen); !strings.Contains(got, "本局种子 4242") {
+		t.Fatalf("ending screen is missing the run seed:\n%s", got)
+	}
+}
+
+func TestAllEndingsHaveText(t *testing.T) {
+	kinds := []EndingKind{
+		EndingSeal, EndingEmbrace, EndingDeath, EndingMadness,
+		EndingCrackedDawn, EndingHollow, EndingEcho, EndingThreshold,
+	}
+	for _, kind := range kinds {
+		ending := buildEnding(kind)
+		if ending == nil || ending.Title == "" || ending.English == "" || len(ending.Body) == 0 {
+			t.Fatalf("ending %v is missing text", kind)
+		}
 	}
 }
 
@@ -699,8 +834,26 @@ func TestWhisperLogReservesEightRows(t *testing.T) {
 			break
 		}
 	}
-	if divider != 30-9 {
-		t.Fatalf("whisper log divider row = %d, want %d", divider, 30-9)
+	if divider != 30-10 {
+		t.Fatalf("whisper log divider row = %d, want %d", divider, 30-10)
+	}
+	if got := computeLayout(100, 30).logRows; got != 8 {
+		t.Fatalf("whisper log rows = %d, want 8", got)
+	}
+}
+
+func TestComputeLayoutTiers(t *testing.T) {
+	wide := computeLayout(100, 30)
+	if wide.tier != tierWide || wide.logRows != 8 || wide.sideW == 0 {
+		t.Fatalf("wide layout = %+v", wide)
+	}
+	medium := computeLayout(100, 24)
+	if medium.tier != tierMedium || medium.logRows != 6 {
+		t.Fatalf("medium layout = %+v", medium)
+	}
+	compact := computeLayout(46, 16)
+	if compact.tier != tierCompact || compact.logRows != 5 || compact.sideW != 0 {
+		t.Fatalf("compact layout = %+v", compact)
 	}
 }
 
@@ -788,7 +941,7 @@ func TestHelpStaysInsideBoxOnShortScreens(t *testing.T) {
 		lines := strings.Split(text, "\n")
 		footer, bottom := -1, -1
 		for i, line := range lines {
-			if strings.Contains(line, "Enter / Esc 返回") {
+			if strings.Contains(line, "↑↓ 翻页") {
 				footer = i
 			}
 			if strings.Contains(line, "╚") {
@@ -801,16 +954,210 @@ func TestHelpStaysInsideBoxOnShortScreens(t *testing.T) {
 		if footer >= bottom {
 			t.Fatalf("%d rows: help footer overlaps the bottom border (footer %d, border %d)", height, footer, bottom)
 		}
-		if strings.Contains(lines[footer], "深潜") || strings.Contains(lines[footer], "无面") {
-			t.Fatalf("%d rows: help content overlaps the footer:\n%s", height, lines[footer])
+		if !strings.Contains(lines[footer], "页") {
+			t.Fatalf("%d rows: help footer is missing the page indicator:\n%s", height, lines[footer])
 		}
-		if strings.Contains(lines[bottom], "深潜") || strings.Contains(lines[bottom], "无面") {
+		if strings.Contains(lines[bottom], "◆") || strings.Contains(lines[bottom], "页") {
 			t.Fatalf("%d rows: help content overlaps the bottom border:\n%s", height, lines[bottom])
 		}
-		if strings.Contains(text, "存 在") {
-			t.Fatalf("%d rows: the existence section should be omitted when it cannot fit:\n%s", height, text)
-		}
 		screen.Fini()
+	}
+}
+
+func TestTitleMenuSelectsHelp(t *testing.T) {
+	m := NewModel(3)
+	m.Handle(ActionDown)
+	m.Handle(ActionConfirm)
+	if m.modal == nil || m.modal.Kind != ModalHelp {
+		t.Fatal("title menu should open the manual on the second item")
+	}
+	m.Handle(ActionCancel)
+	if m.modal != nil || m.phase != PhaseTitle {
+		t.Fatal("closing the manual should return to the title")
+	}
+}
+
+func TestHelpPagesOnShortScreen(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 20)
+
+	app := NewApp(screen, 42)
+	for i := 0; i < 3; i++ {
+		app.model.Handle(ActionConfirm)
+	}
+	app.model.Handle(ActionHelp)
+	app.draw()
+	page1 := screenText(screen)
+
+	app.model.Handle(ActionDown)
+	app.draw()
+	page2 := screenText(screen)
+	if page1 == page2 {
+		t.Fatal("help page did not advance on a short screen")
+	}
+	if !strings.Contains(page2, "2/") {
+		t.Fatalf("help page indicator did not advance:\n%s", page2)
+	}
+}
+
+func TestEndingScrollsOnSmallScreen(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(46, 16)
+
+	app := NewApp(screen, 42)
+	app.model.startRun()
+	app.model.modal = nil
+	app.model.finish(EndingDeath)
+	app.draw()
+	before := screenText(screen)
+
+	for i := 0; i < 4; i++ {
+		app.model.Handle(ActionDown)
+	}
+	app.draw()
+	after := screenText(screen)
+	if before == after {
+		t.Fatal("ending screen did not scroll on a small terminal")
+	}
+}
+
+func TestLampToggleAndDarkness(t *testing.T) {
+	m := NewModel(7)
+	m.startRun()
+	m.modal = nil
+	m.level.Enemies = nil
+
+	if !m.lampOn || m.lightRadius() != 6 {
+		t.Fatal("lamp should start lit with a wide radius")
+	}
+	oil := m.oil
+	m.Handle(ActionToggleLamp)
+	if m.lampOn || m.lightRadius() != 2 {
+		t.Fatal("turning the lamp off should shrink the light radius")
+	}
+	if m.oil != oil {
+		t.Fatalf("turning the lamp off consumed oil: %d -> %d", oil, m.oil)
+	}
+	m.Handle(ActionToggleLamp)
+	if !m.lampOn || m.lightRadius() != 6 {
+		t.Fatal("turning the lamp back on should restore the radius")
+	}
+	if m.oil != oil-1 {
+		t.Fatalf("lit turn should consume one oil: %d -> %d", oil, m.oil)
+	}
+
+	m.oil = 0
+	m.lampOn = false
+	m.Handle(ActionToggleLamp)
+	if m.lampOn {
+		t.Fatal("lamp should not light without oil")
+	}
+}
+
+func TestDoorAndWaterNoise(t *testing.T) {
+	m := NewModel(1)
+	m.startRun()
+	m.modal = nil
+	l := newLevel(1)
+	for x := 2; x <= 10; x++ {
+		l.carve(Pos{X: x, Y: 5})
+	}
+	l.Start = Pos{X: 2, Y: 5}
+	l.Stairs = Pos{X: 10, Y: 5}
+	l.Tiles[l.index(Pos{X: 6, Y: 5})] = TileDoorClosed
+	l.Tiles[l.index(Pos{X: 8, Y: 5})] = TileWater
+	m.level = l
+	m.player = Pos{X: 5, Y: 5}
+	m.level.Enemies = nil
+	m.level.ComputeFOV(m.player, m.lightRadius())
+
+	m.tryMove(1, 0)
+	if l.tile(Pos{X: 6, Y: 5}) != TileDoorOpen {
+		t.Fatal("moving into a closed door should open it")
+	}
+	if m.player != (Pos{X: 5, Y: 5}) || m.noise != 4 {
+		t.Fatalf("door opening: player=%+v noise=%d", m.player, m.noise)
+	}
+	m.tryMove(1, 0)
+	if m.player != (Pos{X: 6, Y: 5}) || m.noise != 2 {
+		t.Fatalf("normal move: player=%+v noise=%d", m.player, m.noise)
+	}
+	m.tryMove(1, 0)
+	m.tryMove(1, 0)
+	if m.player != (Pos{X: 8, Y: 5}) || m.noise != 5 {
+		t.Fatalf("water move: player=%+v noise=%d", m.player, m.noise)
+	}
+}
+
+func TestNoiseAlertsEnemyBehindWall(t *testing.T) {
+	m := NewModel(5)
+	m.startRun()
+	m.modal = nil
+	l := newLevel(1)
+	for _, x := range []int{2, 3, 4, 5, 7, 8} {
+		l.carve(Pos{X: x, Y: 5})
+	}
+	m.level = l
+	m.player = Pos{X: 5, Y: 5}
+	m.level.ComputeFOV(m.player, m.lightRadius())
+	enemy := &Enemy{Kind: EnemyDeepOne, Pos: Pos{X: 7, Y: 5}}
+	m.level.Enemies = []*Enemy{enemy}
+
+	m.noise = 5
+	m.advanceTurn()
+	if !enemy.Alert {
+		t.Fatal("a loud action should alert a nearby enemy even through a wall")
+	}
+
+	enemy.Alert = false
+	enemy.LostSight = 0
+	m.noise = 0
+	for i := 0; i < 3; i++ {
+		m.advanceTurn()
+	}
+	if enemy.Alert {
+		t.Fatal("silence should let the enemy lose track again")
+	}
+}
+
+func TestAltarTradeMaxHPForOil(t *testing.T) {
+	m := NewModel(3)
+	m.startRun()
+	m.modal = nil
+	m.level.Enemies = nil
+	if m.level.Altar == (Pos{}) {
+		t.Fatal("generated level has no altar")
+	}
+	m.player = m.level.Altar
+	m.hp = 100
+	m.maxHP = 100
+	m.oil = 20
+	m.lampOn = false
+
+	m.interact()
+	if m.modal == nil || m.modal.Kind != ModalAltar {
+		t.Fatal("standing on the altar should open the trade menu")
+	}
+	m.Handle(ActionConfirm)
+	if m.maxHP != 90 || m.hp != 90 || m.oil != 60 {
+		t.Fatalf("altar trade: hp=%d maxHP=%d oil=%d", m.hp, m.maxHP, m.oil)
+	}
+
+	m.maxHP = 30
+	m.oil = 10
+	m.hp = 30
+	m.interact()
+	m.Handle(ActionConfirm)
+	if m.maxHP != 30 || m.oil != 10 {
+		t.Fatalf("altar should refuse to take the last 30 max HP: maxHP=%d oil=%d", m.maxHP, m.oil)
 	}
 }
 

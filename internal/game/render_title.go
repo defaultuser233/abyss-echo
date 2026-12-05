@@ -4,119 +4,174 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rivo/uniseg"
+	"github.com/gdamore/tcell/v2"
 )
 
 func (a *App) drawTitle(b *brush) {
 	m := a.model
 	b.fill(styleBase)
-	drawStars(b, m.seed, b.h-5)
-
-	art := []string{
-		"              ╭───────────╮",
-		"           ╭──╯           ╰──╮",
-		"          ╱       ◉         ╲",
-		"         │        ╱ ╲         │",
-		"          ╲      ╱   ╲       ╱",
-		"           ╰──╮ ╱     ╲ ╭──╯",
-		"              ╰╯       ╰╯",
-	}
-	showArt := b.w >= 52 && b.h >= 23
-	contentHeight := 9
-	if showArt {
-		contentHeight += len(art) + 1
-	}
-	start := (b.h - contentHeight) / 2
-	if start < 1 {
-		start = 1
+	drawStars(b, m.seed, b.h)
+	if b.h >= 22 {
+		drawOcean(b, b.h-5, m.seed)
 	}
 
-	if showArt {
-		for i, line := range art {
-			b.center(start+i, styleDim, line)
+	boxW := minInt(80, b.w-6)
+	boxH := minInt(25, b.h-4)
+	if boxH < 14 {
+		boxW = b.w - 2
+		boxH = b.h - 2
+	}
+	x := (b.w - boxW) / 2
+	y := (b.h - boxH) / 2
+	b.panelDouble(x, y, boxW, boxH, styleBorderWarm, stylePanel, "")
+
+	cy := y + 1
+	if boxH >= 22 && boxW >= 60 {
+		b.centerIn(x, boxW, cy, styleFaint, "M I S K A T O N I C   A R C H I V E S   ·   1 9 2 7")
+		cy += 2
+		art := []string{
+			"              ╭───────────╮",
+			"           ╭──╯           ╰──╮",
+			"         ╭─╯      ◉ ◉       ╰─╮",
+			"        ╱      ╱   ◉   ╲      ╲",
+			"       │      ╱    ╱ ╲    ╲      │",
+			"        ╲      ╲   ╲ ╱   ╱      ╱",
+			"         ╰─╮     ╲   ╱     ╭─╯",
+			"           ╰──╮   ╲ ╱   ╭──╯",
+			"              ╰───────────╯",
 		}
-		start += len(art) + 1
+		for _, line := range art {
+			b.centerIn(x, boxW, cy, styleCyan.Dim(true), line)
+			cy++
+		}
+		cy++
+	} else {
+		cy++
 	}
 
-	b.center(start, styleBone, "深 渊 回 响")
-	b.center(start+1, styleAmber, "E C H O E S   O F   T H E   A B Y S S")
+	b.centerIn(x, boxW, cy, styleGold, "深 渊 回 响")
+	cy++
+	b.centerIn(x, boxW, cy, stylePanelCyan, "E C H O E S   O F   T H E   A B Y S S")
+	cy++
+
+	ruleW := minInt(50, boxW-10)
+	if ruleW >= 10 {
+		left := (ruleW - 3) / 2
+		rule := strings.Repeat("─", left) + " ◈ " + strings.Repeat("─", ruleW-3-left)
+		b.centerIn(x, boxW, cy, styleFaint, rule)
+	}
+	cy++
 
 	quote := titleQuotes[positiveMod(m.seed^0x5eed, int64(len(titleQuotes)))]
-	for i, line := range wrapText(quote, minInt(58, b.w-8)) {
-		b.center(start+3+i, styleWhisper, line)
+	if boxH >= 16 {
+		cy++
+		for _, line := range wrapText(quote, minInt(60, boxW-8)) {
+			b.centerIn(x, boxW, cy, styleWhisper, line)
+			cy++
+		}
+		cy++
 	}
 
-	menuY := start + 6
-	if menuY < b.h-5 {
-		if b.w >= 78 {
-			b.center(menuY, styleBase, "[ Enter ] 踏入雾港      [ ? ] 调查手册      [ Esc / Q ] 离开")
+	items := []string{"踏入雾港", "调查手册", "离开"}
+	if m.SaveAvailable {
+		items = append([]string{"继续上次调查"}, items...)
+	}
+	if m.menuIndex >= len(items) {
+		m.menuIndex = len(items) - 1
+	}
+	if cy+len(items) > y+boxH-2 {
+		cy = y + boxH - 2 - len(items)
+	}
+	selected := tcell.StyleDefault.Background(colGold).Foreground(colBg).Bold(true)
+	for i, label := range items {
+		if i == m.menuIndex {
+			b.centerIn(x, boxW, cy+i, selected, "  ▸  "+label+"  ")
 		} else {
-			b.center(menuY, styleBase, "[ Enter ] 踏入雾港")
-			b.center(menuY+1, styleDim, "[ ? ] 调查手册    [ Esc ] 退出")
+			b.centerIn(x, boxW, cy+i, stylePanelDim, "     "+label+"  ")
 		}
 	}
 
-	if b.h >= 22 {
-		drawOcean(b, b.h-4, m.seed)
+	footer := "↑↓ 选择   Enter 确认   Esc 离开"
+	if boxW < 54 {
+		footer = "↑↓ 选择   Enter 确认"
 	}
-	b.center(b.h-2, styleFaint, "1927 · 雾港 · 一处不该存在的海岸")
-	if b.w > 72 {
-		b.put(2, b.h-1, styleFaint, fmt.Sprintf("seed %d", m.seed))
-	}
+	b.centerIn(x, boxW, y+boxH-2, styleFaint, footer)
 }
 
 func (a *App) drawIntro(b *brush) {
+	m := a.model
 	b.fill(styleBase)
-	drawStars(b, a.model.seed+17, b.h/2)
+	drawStars(b, m.seed+17, b.h/2)
 
-	boxW := minInt(76, b.w-6)
+	boxW := minInt(84, b.w-6)
+	boxH := minInt(28, b.h-4)
+	if boxH < 12 {
+		boxW = b.w - 2
+		boxH = b.h - 2
+	}
+	x := (b.w - boxW) / 2
+	y := (b.h - boxH) / 2
+	b.panelDouble(x, y, boxW, boxH, styleBorderWarm, stylePanel, "调查简报 // CASE FILE")
+
+	bodyX := x + 3
 	bodyW := boxW - 6
 	type introLine struct {
 		text  string
-		amber bool
+		style tcell.Style
 	}
-	var content []introLine
-	for _, paragraph := range introParagraphs {
-		for _, line := range wrapText(paragraph, bodyW) {
-			content = append(content, introLine{text: line, amber: strings.HasPrefix(paragraph, "不要让灯")})
-		}
-		content = append(content, introLine{})
-	}
-	maxH := b.h - 4
-	if len(content)+5 > maxH {
-		content = content[:0]
-		for _, line := range introCompact {
-			for _, wrapped := range wrapText(line, bodyW) {
-				content = append(content, introLine{
-					text:  wrapped,
-					amber: strings.HasPrefix(line, "不要让灯") || strings.HasPrefix(line, "不要回应"),
-				})
+	var lines []introLine
+	useCompact := b.h < 22
+	if useCompact {
+		for _, paragraph := range introCompact {
+			style := stylePanel
+			if strings.HasPrefix(paragraph, "不要让灯") || strings.HasPrefix(paragraph, "不要回应") {
+				style = stylePanelGold
+			}
+			for _, wrapped := range wrapText(paragraph, bodyW) {
+				lines = append(lines, introLine{text: wrapped, style: style})
 			}
 		}
+	} else {
+		for _, paragraph := range introParagraphs {
+			style := stylePanel
+			if strings.HasPrefix(paragraph, "不要让灯") {
+				style = stylePanelGold
+			}
+			for _, wrapped := range wrapText(paragraph, bodyW) {
+				lines = append(lines, introLine{text: wrapped, style: style})
+			}
+			lines = append(lines, introLine{})
+		}
 	}
-	boxH := minInt(maxH, len(content)+5)
-	x := (b.w - boxW) / 2
-	y := (b.h - boxH) / 2
-	b.panel(x, y, boxW, boxH, styleBorder, stylePanel, "调查简报 // 雾港，1927")
 
-	bodyX := x + 3
-	lineY := y + 2
-	for _, line := range content {
-		if lineY >= y+boxH-3 {
-			break
-		}
-		style := stylePanel
-		if line.amber {
-			style = stylePanel.Foreground(colAmber)
-		}
-		b.putClipped(bodyX, lineY, bodyW, style, line.text)
-		lineY++
+	viewTop := y + 2
+	viewH := maxInt(1, boxH-4)
+	maxScroll := maxInt(0, len(lines)-viewH)
+	if m.introScroll > maxScroll {
+		m.introScroll = maxScroll
+	}
+	if m.introScroll < 0 {
+		m.introScroll = 0
+	}
+	offset := 0
+	if maxScroll == 0 && len(lines) < viewH {
+		offset = (viewH - len(lines)) / 2
+	}
+	for i := 0; i < viewH && m.introScroll+i < len(lines); i++ {
+		line := lines[m.introScroll+i]
+		b.putClipped(bodyX, viewTop+offset+i, bodyW, line.style, line.text)
 	}
 
 	footer := "Enter 踏入教堂      Esc 返回标题      ? 调查手册"
-	if uniseg.StringWidth(footer) > bodyW {
-		footer = "Enter 继续   Esc 返回   ? 手册"
+	if boxW < 54 {
+		footer = "Enter 开始   Esc 返回   ? 手册"
 	}
-	b.center(y+boxH-2, stylePanelDim, footer)
+	if maxScroll > 0 {
+		if boxW < 54 {
+			footer = fmt.Sprintf("↑↓ %d/%d   Enter 开始   Esc 返回", m.introScroll+1, maxScroll+1)
+		} else {
+			footer = fmt.Sprintf("↑↓ 滚动 %d/%d      Enter 开始调查      Esc 返回", m.introScroll+1, maxScroll+1)
+		}
+	}
+	b.centerIn(x, boxW, y+boxH-2, stylePanelGold, footer)
 }
-

@@ -17,6 +17,10 @@ type Tile uint8
 const (
 	TileWall Tile = iota
 	TileFloor
+	TileDoorClosed
+	TileDoorOpen
+	TileWater
+	TileAltar
 )
 
 type ItemKind uint8
@@ -70,6 +74,7 @@ type Level struct {
 	Visible     []bool
 	Start       Pos
 	Stairs      Pos
+	Altar       Pos
 	StairsKnown bool
 	SealTaken   bool
 	Items       []*Item
@@ -98,11 +103,16 @@ func GenerateLevel(depth int, rng *rand.Rand) *Level {
 			}
 		}
 
+		placeDoors(l, rooms, depth, rng, sealPos)
+		placeWater(l, rooms, depth, rng, sealPos)
+		l.Altar = placeAltar(l, rooms, rng, sealPos)
+
 		l.Items = append(l.Items, &Item{Kind: ItemSeal, Pos: sealPos})
 		used := map[Pos]bool{
 			l.Start:  true,
 			l.Stairs: true,
 			sealPos:  true,
+			l.Altar:  true,
 		}
 
 		itemKinds := []ItemKind{ItemOil, ItemOil, ItemSugar, ItemSalt, ItemLore}
@@ -176,7 +186,19 @@ func (l *Level) tile(p Pos) Tile {
 }
 
 func (l *Level) walkable(p Pos) bool {
-	return l.inBounds(p) && l.tile(p) == TileFloor
+	if !l.inBounds(p) {
+		return false
+	}
+	switch l.tile(p) {
+	case TileFloor, TileDoorOpen, TileWater, TileAltar:
+		return true
+	default:
+		return false
+	}
+}
+
+func (l *Level) passable(p Pos) bool {
+	return l.walkable(p) || (l.inBounds(p) && l.tile(p) == TileDoorClosed)
 }
 
 func (l *Level) carve(p Pos) {
@@ -226,6 +248,9 @@ func (l *Level) isValid() bool {
 			return false
 		}
 	}
+	if l.Altar != (Pos{}) && !l.walkable(l.Altar) {
+		return false
+	}
 	return true
 }
 
@@ -235,6 +260,9 @@ func (l *Level) reachableAll() bool {
 		if dist[l.index(item.Pos)] < 0 {
 			return false
 		}
+	}
+	if l.Altar != (Pos{}) && dist[l.index(l.Altar)] < 0 {
+		return false
 	}
 	return dist[l.index(l.Stairs)] >= 0
 }
@@ -301,7 +329,8 @@ func (l *Level) lineOfSight(from, to Pos) bool {
 		if x == to.X && y == to.Y {
 			break
 		}
-		if l.tile(Pos{X: x, Y: y}) == TileWall {
+		t := l.tile(Pos{X: x, Y: y})
+		if t == TileWall || t == TileDoorClosed {
 			return false
 		}
 	}
@@ -324,7 +353,7 @@ func (l *Level) distanceField(from Pos) []int {
 		base := dist[l.index(cur)]
 		for _, d := range cardinal {
 			next := Pos{X: cur.X + d.X, Y: cur.Y + d.Y}
-			if !l.walkable(next) {
+			if !l.passable(next) {
 				continue
 			}
 			i := l.index(next)
@@ -451,7 +480,7 @@ func freeRoomCell(l *Level, rooms []room, used map[Pos]bool, rng *rand.Rand) (Po
 			X: r.x + 1 + rng.Intn(maxInt(1, r.w-2)),
 			Y: r.y + 1 + rng.Intn(maxInt(1, r.h-2)),
 		}
-		if used[p] || !l.walkable(p) {
+		if used[p] || l.tile(p) != TileFloor {
 			continue
 		}
 		return p, true
@@ -466,7 +495,7 @@ func enemySpawn(l *Level, rooms []room, used map[Pos]bool, rng *rand.Rand) (Pos,
 			X: r.x + rng.Intn(r.w),
 			Y: r.y + rng.Intn(r.h),
 		}
-		if used[p] || !l.walkable(p) {
+		if used[p] || l.tile(p) != TileFloor {
 			continue
 		}
 		if manhattan(p, l.Start) < 7 {
@@ -475,6 +504,104 @@ func enemySpawn(l *Level, rooms []room, used map[Pos]bool, rng *rand.Rand) (Pos,
 		return p, true
 	}
 	return Pos{}, false
+}
+
+func pointInRoom(rooms []room, p Pos) bool {
+	for _, r := range rooms {
+		if p.X >= r.x && p.X < r.x+r.w && p.Y >= r.y && p.Y < r.y+r.h {
+			return true
+		}
+	}
+	return false
+}
+
+func placeDoors(l *Level, rooms []room, depth int, rng *rand.Rand, avoid Pos) {
+	want := 3 + depth
+	placed := 0
+	for tries := 0; tries < 600 && placed < want; tries++ {
+		p := Pos{X: 1 + rng.Intn(l.Width-2), Y: 1 + rng.Intn(l.Height-2)}
+		if p == l.Start || p == l.Stairs || p == avoid || manhattan(p, l.Start) < 4 {
+			continue
+		}
+		if pointInRoom(rooms, p) || l.tile(p) != TileFloor {
+			continue
+		}
+		horizontal := l.walkable(Pos{X: p.X - 1, Y: p.Y}) && l.walkable(Pos{X: p.X + 1, Y: p.Y}) &&
+			l.tile(Pos{X: p.X, Y: p.Y - 1}) == TileWall && l.tile(Pos{X: p.X, Y: p.Y + 1}) == TileWall
+		vertical := l.walkable(Pos{X: p.X, Y: p.Y - 1}) && l.walkable(Pos{X: p.X, Y: p.Y + 1}) &&
+			l.tile(Pos{X: p.X - 1, Y: p.Y}) == TileWall && l.tile(Pos{X: p.X + 1, Y: p.Y}) == TileWall
+		if !horizontal && !vertical {
+			continue
+		}
+		l.Tiles[l.index(p)] = TileDoorClosed
+		placed++
+	}
+}
+
+func placeWater(l *Level, rooms []room, depth int, rng *rand.Rand, avoid Pos) {
+	if len(rooms) == 0 {
+		return
+	}
+	pools := 1 + depth/2
+	for i := 0; i < pools; i++ {
+		for tries := 0; tries < 200; tries++ {
+			r := rooms[rng.Intn(len(rooms))]
+			if r.w < 3 || r.h < 3 {
+				continue
+			}
+			x := r.x + 1 + rng.Intn(r.w-2)
+			y := r.y + 1 + rng.Intn(r.h-2)
+			ok := true
+			for dy := 0; dy < 2 && ok; dy++ {
+				for dx := 0; dx < 2 && ok; dx++ {
+					p := Pos{X: x + dx, Y: y + dy}
+					if p == l.Start || p == l.Stairs || p == avoid || l.tile(p) != TileFloor {
+						ok = false
+					}
+				}
+			}
+			if !ok {
+				continue
+			}
+			for dy := 0; dy < 2; dy++ {
+				for dx := 0; dx < 2; dx++ {
+					l.Tiles[l.index(Pos{X: x + dx, Y: y + dy})] = TileWater
+				}
+			}
+			break
+		}
+	}
+}
+
+func placeAltar(l *Level, rooms []room, rng *rand.Rand, avoid Pos) Pos {
+	for tries := 0; tries < 400; tries++ {
+		r := rooms[rng.Intn(len(rooms))]
+		p := Pos{
+			X: r.x + 1 + rng.Intn(maxInt(1, r.w-2)),
+			Y: r.y + 1 + rng.Intn(maxInt(1, r.h-2)),
+		}
+		if p == l.Start || p == l.Stairs || p == avoid || l.tile(p) != TileFloor {
+			continue
+		}
+		if manhattan(p, l.Start) < 3 {
+			continue
+		}
+		l.Altar = p
+		l.Tiles[l.index(p)] = TileAltar
+		return p
+	}
+	for y := 1; y < l.Height-1; y++ {
+		for x := 1; x < l.Width-1; x++ {
+			p := Pos{X: x, Y: y}
+			if p == l.Start || p == l.Stairs || p == avoid || l.tile(p) != TileFloor {
+				continue
+			}
+			l.Altar = p
+			l.Tiles[l.index(p)] = TileAltar
+			return p
+		}
+	}
+	return Pos{}
 }
 
 func fallbackLevel(depth int, rng *rand.Rand) *Level {
@@ -486,6 +613,8 @@ func fallbackLevel(depth int, rng *rand.Rand) *Level {
 	}
 	l.Start = Pos{X: 4, Y: l.Height / 2}
 	l.Stairs = Pos{X: l.Width - 5, Y: l.Height / 2}
+	l.Altar = Pos{X: l.Width / 2, Y: 10}
+	l.Tiles[l.index(l.Altar)] = TileAltar
 	l.Items = []*Item{
 		{Kind: ItemSeal, Pos: Pos{X: l.Width / 2, Y: 5}},
 		{Kind: ItemOil, Pos: Pos{X: l.Width / 2, Y: l.Height - 6}},

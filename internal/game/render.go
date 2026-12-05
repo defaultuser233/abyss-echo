@@ -9,28 +9,33 @@ import (
 )
 
 var (
-	colBg       = tcell.NewHexColor(0x06090b)
-	colPanel    = tcell.NewHexColor(0x0b1013)
-	colPanelAlt = tcell.NewHexColor(0x0e1518)
-	colMapBg    = tcell.NewHexColor(0x040709)
-	colText     = tcell.NewHexColor(0xd5cdb4)
-	colBone     = tcell.NewHexColor(0xeee6cf)
-	colDim      = tcell.NewHexColor(0x66716e)
-	colFaint    = tcell.NewHexColor(0x303b3c)
-	colAmber    = tcell.NewHexColor(0xd6a855)
-	colRed      = tcell.NewHexColor(0xb64b4b)
-	colBlue     = tcell.NewHexColor(0x7899ba)
-	colViolet   = tcell.NewHexColor(0x947fb2)
-	colGreen    = tcell.NewHexColor(0x7f9b82)
-	colWhisper  = tcell.NewHexColor(0xa8759b)
-	colCyan     = tcell.NewHexColor(0x6fa3a3)
+	colBg       = tcell.NewHexColor(0x04070b)
+	colPanel    = tcell.NewHexColor(0x09131c)
+	colPanelAlt = tcell.NewHexColor(0x0d1c26)
+	colMapBg    = tcell.NewHexColor(0x03070a)
+	colText     = tcell.NewHexColor(0xcbd6cf)
+	colBone     = tcell.NewHexColor(0xf3ecd5)
+	colDim      = tcell.NewHexColor(0x62777c)
+	colFaint    = tcell.NewHexColor(0x25373e)
+	colAmber    = tcell.NewHexColor(0xe0ad55)
+	colGold     = tcell.NewHexColor(0xf7d27a)
+	colRed      = tcell.NewHexColor(0xd25a6a)
+	colBlood    = tcell.NewHexColor(0x8f2637)
+	colBlue     = tcell.NewHexColor(0x78b6d6)
+	colWater    = tcell.NewHexColor(0x54a7c7)
+	colViolet   = tcell.NewHexColor(0xac8ade)
+	colGreen    = tcell.NewHexColor(0x7fc79a)
+	colWhisper  = tcell.NewHexColor(0xc77dbb)
+	colCyan     = tcell.NewHexColor(0x63d3c4)
 
 	styleBase         = tcell.StyleDefault.Background(colBg).Foreground(colText)
 	styleDim          = styleBase.Foreground(colDim)
 	styleFaint        = styleBase.Foreground(colFaint)
 	styleBone         = styleBase.Foreground(colBone).Bold(true)
 	styleAmber        = styleBase.Foreground(colAmber)
+	styleGold         = styleBase.Foreground(colGold).Bold(true)
 	styleRed          = styleBase.Foreground(colRed)
+	styleBlood        = styleBase.Foreground(colBlood).Bold(true)
 	styleBlue         = styleBase.Foreground(colBlue)
 	styleViolet       = styleBase.Foreground(colViolet)
 	styleGreen        = styleBase.Foreground(colGreen)
@@ -39,14 +44,17 @@ var (
 	stylePanel        = tcell.StyleDefault.Background(colPanel).Foreground(colText)
 	stylePanelDim     = stylePanel.Foreground(colDim)
 	stylePanelFaint   = stylePanel.Foreground(colFaint)
+	stylePanelGold    = stylePanel.Foreground(colGold).Bold(true)
+	stylePanelCyan    = stylePanel.Foreground(colCyan)
+	stylePanelRed     = stylePanel.Foreground(colRed)
 	styleModalBg      = tcell.StyleDefault.Background(colPanelAlt).Foreground(colText)
 	styleModalDim     = styleModalBg.Foreground(colDim)
-	styleModalFaint   = styleModalBg.Foreground(colFaint)
-	styleModalBone    = styleModalBg.Foreground(colBone).Bold(true)
-	styleModalAmber   = styleModalBg.Foreground(colAmber)
+	styleModalGold    = styleModalBg.Foreground(colGold).Bold(true)
+	styleModalCyan    = styleModalBg.Foreground(colCyan)
 	styleModalRed     = styleModalBg.Foreground(colRed)
 	styleModalWhisper = styleModalBg.Foreground(colWhisper).Italic(true)
 	styleBorder       = styleBase.Foreground(colDim)
+	styleBorderWarm   = styleBase.Foreground(colAmber).Dim(true)
 )
 
 type brush struct {
@@ -150,6 +158,15 @@ func (b *brush) center(y int, style tcell.Style, text string) {
 	b.putClipped(x, y, b.w, style, text)
 }
 
+func (b *brush) centerIn(x, width, y int, style tcell.Style, text string) {
+	textWidth := uniseg.StringWidth(text)
+	px := x + (width-textWidth)/2
+	if px < x {
+		px = x
+	}
+	b.putClipped(px, y, width, style, text)
+}
+
 func (b *brush) right(y int, style tcell.Style, text string) {
 	width := uniseg.StringWidth(text)
 	x := b.w - 1 - width
@@ -227,11 +244,17 @@ func (b *brush) panelDouble(x, y, w, h int, border, fill tcell.Style, title stri
 
 func (a *App) drawTooSmall(b *brush) {
 	b.fill(styleBase)
-	if b.w >= 20 && b.h >= 5 {
-		b.center(b.h/2-2, styleBone, "终端太小")
-		b.center(b.h/2, styleDim, "请调整到至少 46 × 16")
-		b.center(b.h/2+1, styleDim, fmt.Sprintf("当前 %d × %d", b.w, b.h))
+	if b.w < 20 || b.h < 5 {
+		return
 	}
+	boxW := minInt(46, b.w-2)
+	boxH := minInt(7, b.h-2)
+	x := (b.w - boxW) / 2
+	y := (b.h - boxH) / 2
+	b.panelDouble(x, y, boxW, boxH, styleBorderWarm, stylePanel, "窗口过小")
+	b.centerIn(x, boxW, y+2, styleBone, "终端太小")
+	b.centerIn(x, boxW, y+3, styleDim, "请调整到至少 46 × 16")
+	b.centerIn(x, boxW, y+4, styleCyan, fmt.Sprintf("当前 %d × %d", b.w, b.h))
 }
 
 func drawStars(b *brush, seed int64, maxY int) {
@@ -242,13 +265,19 @@ func drawStars(b *brush, seed int64, maxY int) {
 	for y := 0; y < maxY; y++ {
 		for x := 0; x < b.w; x++ {
 			h := uint64(x)*0x9e3779b1 ^ uint64(y)*0x85ebca6b ^ seedBits
-			if h%937 < 3 {
-				style := styleFaint
-				if h%7 == 0 {
-					style = styleDim
-				}
-				b.put(x, y, style, "·")
+			if h%811 >= 2 {
+				continue
 			}
+			style := styleFaint
+			glyph := "·"
+			switch {
+			case h%13 == 0:
+				style = styleCyan.Dim(true)
+				glyph = "✦"
+			case h%7 == 0:
+				style = styleDim
+			}
+			b.put(x, y, style, glyph)
 		}
 	}
 }

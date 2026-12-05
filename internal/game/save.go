@@ -1,0 +1,217 @@
+package game
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const SaveVersion = 1
+
+type saveFile struct {
+	Version int `json:"version"`
+
+	Seed  int64  `json:"seed"`
+	Depth int    `json:"depth"`
+	Level *Level `json:"level"`
+	Turn  int    `json:"turn"`
+
+	Player    Pos  `json:"player"`
+	HP        int  `json:"hp"`
+	MaxHP     int  `json:"max_hp"`
+	Sanity    int  `json:"san"`
+	Oil       int  `json:"oil"`
+	LampOn    bool `json:"lamp_on"`
+	Salt      int  `json:"salt"`
+	Sugar     int  `json:"sugar"`
+	Seals     int  `json:"seals"`
+	Pages     []int `json:"pages"`
+	WardTurns int  `json:"ward_turns"`
+	WardFresh bool `json:"ward_fresh"`
+	SanTier   int  `json:"san_tier"`
+	OilWarned bool `json:"oil_warned"`
+
+	Messages []Message `json:"messages"`
+	SavedAt  time.Time `json:"saved_at"`
+}
+
+func DefaultSavePath() string {
+	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+		return filepath.Join(dir, "abyss-echo", "save.json")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".abyss-echo", "save.json")
+	}
+	return "abyss-echo-save.json"
+}
+
+func (m *Model) Save(path string) error {
+	if path == "" {
+		return errors.New("empty save path")
+	}
+	if m.level == nil || m.phase == PhaseEnding {
+		return errors.New("no active investigation to save")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+
+	sf := saveFile{
+		Version:   SaveVersion,
+		Seed:      m.seed,
+		Depth:     m.depth,
+		Level:     m.level,
+		Turn:      m.turn,
+		Player:    m.player,
+		HP:        m.hp,
+		MaxHP:     m.maxHP,
+		Sanity:    m.san,
+		Oil:       m.oil,
+		LampOn:    m.lampOn,
+		Salt:      m.salt,
+		Sugar:     m.sugar,
+		Seals:     m.seals,
+		Pages:     m.pages,
+		WardTurns: m.wardTurns,
+		WardFresh: m.wardFresh,
+		SanTier:   m.sanTier,
+		OilWarned: m.oilWarned,
+		Messages:  m.messages,
+		SavedAt:   time.Now(),
+	}
+	raw, err := json.Marshal(sf)
+	if err != nil {
+		return err
+	}
+
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err != nil {
+		return err
+	}
+	if _, err := zw.Write(raw); err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func Load(path string) (*Model, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < 2 || data[0] != 0x1f || data[1] != 0x8b {
+		return nil, errors.New("存档损坏：不是有效的 gzip 数据")
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	raw, err := io.ReadAll(zr)
+	if err != nil {
+		return nil, err
+	}
+
+	var sf saveFile
+	if err := json.Unmarshal(raw, &sf); err != nil {
+		return nil, err
+	}
+	if sf.Version != SaveVersion {
+		return nil, fmt.Errorf("存档版本不兼容：文件为 v%d，本程序为 v%d", sf.Version, SaveVersion)
+	}
+	if sf.Depth < 1 || sf.Depth > TotalSeals || sf.Level == nil {
+		return nil, errors.New("存档缺少有效的楼层数据")
+	}
+	lv := sf.Level
+	if lv.Width <= 0 || lv.Height <= 0 || len(lv.Tiles) != lv.Width*lv.Height ||
+		len(lv.Seen) != len(lv.Tiles) || len(lv.Visible) != len(lv.Tiles) {
+		return nil, errors.New("存档中的地图尺寸非法")
+	}
+	if !lv.inBounds(sf.Player) || !lv.walkable(sf.Player) {
+		return nil, errors.New("存档中的调查员坐标非法")
+	}
+	if !lv.walkable(lv.Start) || !lv.walkable(lv.Stairs) {
+		return nil, errors.New("存档中的楼梯坐标非法")
+	}
+	for _, item := range lv.Items {
+		if item == nil || !lv.inBounds(item.Pos) || !lv.walkable(item.Pos) {
+			return nil, errors.New("存档中的物品坐标非法")
+		}
+	}
+	for _, enemy := range lv.Enemies {
+		if enemy == nil || !lv.inBounds(enemy.Pos) || !lv.walkable(enemy.Pos) {
+			return nil, errors.New("存档中的敌人坐标非法")
+		}
+	}
+	if lv.Altar != (Pos{}) && !lv.walkable(lv.Altar) {
+		return nil, errors.New("存档中的祭坛坐标非法")
+	}
+	if sf.HP <= 0 || sf.Sanity <= 0 {
+		return nil, errors.New("存档中的调查已经结束")
+	}
+
+	m := NewModel(sf.Seed)
+	m.rng = rand.New(rand.NewSource(sf.Seed ^ int64(sf.Turn*7919+13)))
+	m.phase = PhasePlaying
+	m.modal = nil
+	m.ending = nil
+	m.depth = sf.Depth
+	m.level = lv
+	m.player = sf.Player
+	m.turn = sf.Turn
+	m.hp = maxInt(0, sf.HP)
+	m.maxHP = maxInt(10, sf.MaxHP)
+	if m.hp > m.maxHP {
+		m.hp = m.maxHP
+	}
+	m.san = maxInt(0, sf.Sanity)
+	m.oil = maxInt(0, sf.Oil)
+	m.lampOn = sf.LampOn && m.oil > 0
+	m.salt = maxInt(0, sf.Salt)
+	m.sugar = maxInt(0, sf.Sugar)
+	m.seals = maxInt(0, sf.Seals)
+	m.pages = append([]int(nil), sf.Pages...)
+	m.wardTurns = maxInt(0, sf.WardTurns)
+	m.wardFresh = sf.WardFresh
+	m.sanTier = sf.SanTier
+	m.oilWarned = sf.OilWarned
+	m.messages = append([]Message(nil), sf.Messages...)
+	m.noise = 0
+	m.flash = 0
+	m.level.ComputeFOV(m.player, m.lightRadius())
+	return m, nil
+}
+
+func HasSave(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Size() > 0
+}
+
+func DeleteSave(path string) error {
+	if path == "" {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}

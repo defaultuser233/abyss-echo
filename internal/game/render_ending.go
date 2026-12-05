@@ -13,53 +13,104 @@ func (a *App) drawEnding(b *brush) {
 	if m.ending == nil {
 		return
 	}
-	drawStars(b, m.seed+71, b.h/2)
-	compact := b.h < 24
-	endingY, titleY, englishY, ruleY, bodyY := 1, 4, 5, 7, 9
-	if compact {
-		endingY, titleY, englishY, ruleY, bodyY = 0, 2, 3, 5, 7
-	}
-	b.center(endingY, styleDim, "终 局  //  E N D I N G")
+	drawStars(b, m.seed+71, b.h)
 
-	titleStyle := styleBone
+	titleStyle := styleGold
+	border := styleBorderWarm
 	switch m.ending.Kind {
 	case EndingSeal:
-		titleStyle = styleAmber.Bold(true)
+		titleStyle = styleGold
+		border = styleGold.Dim(true)
 	case EndingEmbrace:
-		titleStyle = styleViolet.Bold(true)
+		titleStyle = styleBase.Foreground(colViolet).Bold(true)
+		border = styleViolet.Dim(true)
 	case EndingDeath:
 		titleStyle = styleRed.Bold(true)
+		border = styleRed.Dim(true)
 	case EndingMadness:
 		titleStyle = styleWhisper.Bold(true)
+		border = styleWhisper.Dim(true)
+	case EndingCrackedDawn:
+		titleStyle = styleAmber.Bold(true)
+		border = styleAmber.Dim(true)
+	case EndingHollow:
+		titleStyle = styleBase.Foreground(colDim).Bold(true)
+		border = styleBase.Foreground(colDim).Dim(true)
+	case EndingEcho:
+		titleStyle = styleCyan.Bold(true)
+		border = styleCyan.Dim(true)
+	case EndingThreshold:
+		titleStyle = styleWhisper.Bold(true)
+		border = styleRed.Dim(true)
 	}
-	b.center(titleY, titleStyle, m.ending.Title)
-	b.center(englishY, styleDim, m.ending.English)
 
-	ruleW := minInt(34, b.w-10)
-	b.put((b.w-ruleW)/2, ruleY, styleFaint, strings.Repeat("─", ruleW))
+	boxW := minInt(84, b.w-4)
+	boxH := minInt(26, b.h-2)
+	x := (b.w - boxW) / 2
+	y := (b.h - boxH) / 2
+	b.panelDouble(x, y, boxW, boxH, border, stylePanel, "终局卷宗 // FINAL DOSSIER")
 
-	bodyW := minInt(62, b.w-8)
-	bodyX := (b.w - bodyW) / 2
-	statsY := b.h - 4
-	lineY := bodyY
+	type row struct {
+		text   string
+		style  tcell.Style
+		center bool
+	}
+	var rows []row
+	add := func(text string, style tcell.Style, center bool) {
+		rows = append(rows, row{text: text, style: style, center: center})
+	}
+	add("◇  终 局  ◇", styleDim, true)
+	add("", stylePanel, false)
+	add(m.ending.Title, titleStyle, true)
+	add(m.ending.English, styleDim, true)
+	ruleW := minInt(38, boxW-12)
+	add(strings.Repeat("─", ruleW/2)+" ◈ "+strings.Repeat("─", ruleW-ruleW/2-3), styleFaint, true)
+	add("", stylePanel, false)
 	for _, paragraph := range m.ending.Body {
-		for _, line := range wrapText(paragraph, bodyW) {
-			if lineY >= statsY-1 {
-				break
-			}
-			b.putClipped(bodyX, lineY, bodyW, tcell.StyleDefault.Background(colBg).Foreground(colText), line)
-			lineY++
+		for _, line := range wrapText(paragraph, boxW-8) {
+			add(line, stylePanel, false)
 		}
-		lineY++
+		add("", stylePanel, false)
+	}
+	stats := fmt.Sprintf("抵达 第%s层   ·   刻印 %d/%d   ·   理智 %d   ·   回合 %d",
+		chineseNumber(m.depth), m.seals, TotalSeals, maxInt(0, m.san), m.turn)
+	if boxW < 56 {
+		stats = fmt.Sprintf("第%s层 · 刻印 %d/%d · 理智 %d · 回合 %d",
+			chineseNumber(m.depth), m.seals, TotalSeals, maxInt(0, m.san), m.turn)
+	}
+	add(stats, stylePanelCyan, true)
+	add(fmt.Sprintf("本局种子 %d", m.seed), styleDim, true)
+	add("", stylePanel, false)
+	add("R 重新调查      Esc 返回标题      Q 离开", stylePanelGold, true)
+
+	contentTop := y + 1
+	contentRows := maxInt(1, boxH-4)
+	maxScroll := maxInt(0, len(rows)-contentRows)
+	if m.endScroll > maxScroll {
+		m.endScroll = maxScroll
+	}
+	if m.endScroll < 0 {
+		m.endScroll = 0
+	}
+	for i := 0; i < contentRows && m.endScroll+i < len(rows); i++ {
+		r := rows[m.endScroll+i]
+		if r.center {
+			b.centerIn(x, boxW, contentTop+i, r.style, r.text)
+		} else {
+			b.putClipped(x+4, contentTop+i, boxW-8, r.style, r.text)
+		}
 	}
 
-	stats := fmt.Sprintf("抵达 第%s层  ·  刻印 %d/%d  ·  回合 %d",
-		chineseNumber(m.depth), m.seals, TotalSeals, m.turn)
-	b.center(statsY, styleDim, stats)
-	prompt := "R 重新调查    Esc 返回标题    Q 离开"
-	if b.w < 58 {
-		prompt = "R 重启   Esc 标题   Q 退出"
+	footer := "R 重新调查   Esc 返回标题   Q 离开"
+	if boxW < 56 {
+		footer = "R 重开   Esc 标题   Q 退出"
 	}
-	b.center(statsY+2, styleBone, prompt)
+	if maxScroll > 0 {
+		if boxW < 56 {
+			footer = fmt.Sprintf("↑↓ %d/%d   R 重开   Esc 标题   Q 退出", m.endScroll+1, maxScroll+1)
+		} else {
+			footer = fmt.Sprintf("↑↓ 滚动 %d/%d   R 重新调查   Esc 标题   Q 离开", m.endScroll+1, maxScroll+1)
+		}
+	}
+	b.centerIn(x, boxW, y+boxH-2, styleDim, footer)
 }
-

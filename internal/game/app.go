@@ -7,8 +7,9 @@ import (
 )
 
 type App struct {
-	screen tcell.Screen
-	model  *Model
+	screen   tcell.Screen
+	model    *Model
+	savePath string
 }
 
 func NewApp(screen tcell.Screen, seed int64) *App {
@@ -16,6 +17,91 @@ func NewApp(screen tcell.Screen, seed int64) *App {
 		screen: screen,
 		model:  NewModel(seed),
 	}
+}
+
+func (a *App) Model() *Model {
+	return a.model
+}
+
+func (a *App) SetSavePath(path string) {
+	a.savePath = path
+	a.model.SaveEnabled = path != ""
+	a.model.SaveAvailable = HasSave(path)
+}
+
+func (a *App) Render() {
+	a.draw()
+}
+
+func (a *App) HandleKey(ev *tcell.EventKey) {
+	if ev.Key() == tcell.KeyCtrlC {
+		a.model.quit = true
+		return
+	}
+	action := actionForKey(ev)
+	if action == ActionNone {
+		return
+	}
+	oldPhase := a.model.phase
+	oldDepth := a.model.depth
+	a.model.Handle(action)
+
+	if a.model.ConsumeLoadRequest() {
+		a.loadSave()
+		return
+	}
+	if a.model.ConsumeSaveRequest() {
+		a.saveGame()
+	}
+	if a.model.ConsumeDeleteRequest() {
+		_ = DeleteSave(a.savePath)
+		a.model.SaveAvailable = false
+	}
+	a.afterAction(oldPhase, oldDepth)
+}
+
+func (a *App) afterAction(oldPhase Phase, oldDepth int) {
+	if a.savePath == "" {
+		a.model.SaveAvailable = false
+		return
+	}
+	a.model.SaveAvailable = HasSave(a.savePath)
+	if a.model.phase == PhaseEnding && oldPhase != PhaseEnding {
+		_ = DeleteSave(a.savePath)
+		a.model.SaveAvailable = false
+		return
+	}
+	if a.model.phase == PhasePlaying && (oldPhase != PhasePlaying || a.model.depth != oldDepth) {
+		a.saveGame()
+	}
+}
+
+func (a *App) saveGame() {
+	if a.savePath == "" {
+		a.model.log("存档未启用。", ToneNormal)
+		return
+	}
+	if err := a.model.Save(a.savePath); err != nil {
+		a.model.log("存档失败："+err.Error(), ToneBad)
+		return
+	}
+	a.model.SaveAvailable = true
+	a.model.log("进度已写入存档。", ToneGood)
+}
+
+func (a *App) loadSave() {
+	if a.savePath == "" {
+		return
+	}
+	loaded, err := Load(a.savePath)
+	if err != nil {
+		a.model.log("读档失败："+err.Error(), ToneBad)
+		a.model.SaveAvailable = HasSave(a.savePath)
+		return
+	}
+	loaded.SaveAvailable = true
+	loaded.SaveEnabled = a.savePath != ""
+	a.model = loaded
 }
 
 func (a *App) Run() error {
@@ -36,19 +122,13 @@ func (a *App) Run() error {
 		}
 		switch ev := event.(type) {
 		case *tcell.EventKey:
-			if ev.Key() == tcell.KeyCtrlC {
-				a.model.quit = true
-				continue
+			a.HandleKey(ev)
+			if !a.model.quit {
+				a.Render()
 			}
-			action := actionForKey(ev)
-			if action == ActionNone {
-				continue
-			}
-			a.model.Handle(action)
-			a.draw()
 		case *tcell.EventResize:
 			a.screen.Sync()
-			a.draw()
+			a.Render()
 		case *tcell.EventError:
 			return ev
 		}
@@ -58,9 +138,9 @@ func (a *App) Run() error {
 
 func actionForKey(event *tcell.EventKey) Action {
 	switch event.Key() {
-	case tcell.KeyUp:
+	case tcell.KeyUp, tcell.KeyPgUp:
 		return ActionUp
-	case tcell.KeyDown:
+	case tcell.KeyDown, tcell.KeyPgDn:
 		return ActionDown
 	case tcell.KeyLeft:
 		return ActionLeft
@@ -83,7 +163,7 @@ func actionForKey(event *tcell.EventKey) Action {
 		return ActionLeft
 	case 'd':
 		return ActionRight
-	case ' ':
+	case ' ', '.':
 		return ActionWait
 	case 'f':
 		return ActionUseSalt
@@ -91,6 +171,8 @@ func actionForKey(event *tcell.EventKey) Action {
 		return ActionReadPage
 	case 'c':
 		return ActionEatSugar
+	case 't':
+		return ActionToggleLamp
 	case '?', 'h':
 		return ActionHelp
 	case 'q':
