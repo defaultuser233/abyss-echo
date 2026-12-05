@@ -102,6 +102,7 @@ go run . -snapshot 46x16
 - 进入地下城、每次下潜时自动存档；在 `Esc` 菜单中也可以手动保存并返回标题。
 - 标题界面会识别已有存档，显示“继续上次调查”。
 - 默认路径：Windows `%AppData%\abyss-echo\save.json`，macOS `~/Library/Application Support/abyss-echo/save.json`，Linux/BSD `~/.config/abyss-echo/save.json`。
+- 若默认目录不可写，会依次尝试 LocalAppData、用户目录、当前目录和临时目录；也可用 `-save` 手动指定。
 - 存档为 gzip 压缩的 JSON，使用临时文件 + 原子替换写入；结局达成后自动清除。
 
 ## 构建

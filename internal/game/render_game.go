@@ -387,11 +387,6 @@ func (a *App) drawLogPanel(b *brush, l screenLayout) {
 		border = styleRed
 	}
 	b.panel(l.logX, l.logY, l.logW, l.logH, border, stylePanel, "低语记录 // WHISPERS")
-	label := fmt.Sprintf("声 %d  刻印 %d/%d ", m.noise, m.seals, TotalSeals)
-	labelW := uniseg.StringWidth(label)
-	if start := l.logX + l.logW - 1 - labelW; start > l.logX+2 {
-		b.put(start, l.logY, styleFaint, label)
-	}
 	drawLogs(b, m.messages, l.logX+2, l.logY+1, l.logW-4, l.logRows)
 }
 

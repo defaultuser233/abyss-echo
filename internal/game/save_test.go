@@ -72,6 +72,23 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSavePathFallsBackWhenUnwritable(t *testing.T) {
+	base := t.TempDir()
+	blocked := filepath.Join(base, "blocked")
+	if err := os.WriteFile(blocked, []byte("not a directory"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(base, "good")
+	got := firstWritableSavePath([]string{blocked, good})
+	want := filepath.Join(good, "save.json")
+	if got != want {
+		t.Fatalf("save path = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(good); err != nil {
+		t.Fatalf("fallback directory was not created: %v", err)
+	}
+}
+
 func TestLoadRejectsCorruptSave(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "bad.json")

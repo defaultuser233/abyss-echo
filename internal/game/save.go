@@ -43,13 +43,44 @@ type saveFile struct {
 }
 
 func DefaultSavePath() string {
+	var candidates []string
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		return filepath.Join(dir, "abyss-echo", "save.json")
+		candidates = append(candidates, filepath.Join(dir, "abyss-echo"))
+	}
+	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+		candidates = append(candidates, filepath.Join(dir, "abyss-echo"))
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".abyss-echo", "save.json")
+		candidates = append(candidates, filepath.Join(home, ".abyss-echo"))
+	}
+	if cwd, err := os.Getwd(); err == nil && cwd != "" {
+		candidates = append(candidates, filepath.Join(cwd, ".abyss-echo"))
+	}
+	candidates = append(candidates, filepath.Join(os.TempDir(), "abyss-echo"))
+	return firstWritableSavePath(candidates)
+}
+
+func firstWritableSavePath(candidates []string) string {
+	for _, dir := range candidates {
+		if writableDir(dir) {
+			return filepath.Join(dir, "save.json")
+		}
 	}
 	return "abyss-echo-save.json"
+}
+
+func writableDir(dir string) bool {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".write-test-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }
 
 func (m *Model) Save(path string) error {

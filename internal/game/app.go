@@ -82,7 +82,7 @@ func (a *App) saveGame() {
 		return
 	}
 	if err := a.model.Save(a.savePath); err != nil {
-		a.model.log("存档失败："+err.Error(), ToneBad)
+		a.model.log("存档失败："+err.Error()+"（可用 -save 指定路径）", ToneBad)
 		return
 	}
 	a.model.SaveAvailable = true
