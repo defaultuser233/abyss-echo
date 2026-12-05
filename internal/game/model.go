@@ -12,6 +12,9 @@ const (
 	MaxOil         = 100
 	MaxSAN         = 100
 	MaxSalt        = 3
+	MaxSugar       = 4
+	MinMaxHP       = 30
+	MaxMessages    = 40
 	TotalSeals     = 3
 	SqueezeHPCost  = 20
 	SqueezeSANCost = 8
@@ -125,16 +128,16 @@ type Model struct {
 	level  *Level
 	player Pos
 
-	hp    int
-	maxHP int
-	san   int
-	oil   int
+	hp     int
+	maxHP  int
+	san    int
+	oil    int
 	lampOn bool
 	noise  int
-	salt  int
-	sugar int
-	seals int
-	pages []int
+	salt   int
+	sugar  int
+	seals  int
+	pages  []int
 
 	turn      int
 	wardTurns int
@@ -152,6 +155,7 @@ type Model struct {
 	SaveEnabled     bool
 	loadRequested   bool
 	saveRequested   bool
+	saveThenTitle   bool
 	deleteRequested bool
 
 	sanTier         int
@@ -184,10 +188,23 @@ func (m *Model) ConsumeSaveRequest() bool {
 	return requested
 }
 
+func (m *Model) ConsumeSaveThenTitle() bool {
+	requested := m.saveThenTitle
+	m.saveThenTitle = false
+	return requested
+}
+
 func (m *Model) ConsumeDeleteRequest() bool {
 	requested := m.deleteRequested
 	m.deleteRequested = false
 	return requested
+}
+
+func (m *Model) returnToTitle() {
+	m.modal = nil
+	m.phase = PhaseTitle
+	m.ending = nil
+	m.menuIndex = 0
 }
 
 func (m *Model) Handle(action Action) {
@@ -411,10 +428,8 @@ func (m *Model) handleModal(action Action) {
 				m.modal = nil
 			case saveIndex:
 				m.modal = nil
-				m.phase = PhaseTitle
-				m.ending = nil
-				m.menuIndex = 0
 				m.saveRequested = true
+				m.saveThenTitle = true
 			default:
 				m.deleteRequested = true
 				m.quit = true
@@ -521,6 +536,7 @@ func (m *Model) startRun() {
 	m.introScroll = 0
 	m.endScroll = 0
 	m.flash = 0
+	m.saveThenTitle = false
 
 	m.level = GenerateLevel(1, m.rng)
 	m.player = m.level.Start
@@ -1128,8 +1144,8 @@ func listenEnding(san int) EndingKind {
 
 func (m *Model) log(text string, tone Tone) {
 	m.messages = append(m.messages, Message{Turn: m.turn, Text: text, Tone: tone})
-	if len(m.messages) > 40 {
-		m.messages = m.messages[len(m.messages)-40:]
+	if len(m.messages) > MaxMessages {
+		m.messages = m.messages[len(m.messages)-MaxMessages:]
 	}
 }
 

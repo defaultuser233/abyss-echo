@@ -10,7 +10,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/uniseg"
 
-	"github.com/local/fhtagn-echo/internal/game"
+	"github.com/defaultuser233/abyss-echo/internal/game"
 )
 
 var version = "dev"

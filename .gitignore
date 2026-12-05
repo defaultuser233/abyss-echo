@@ -6,5 +6,6 @@
 .directory
 .DS_Store
 .fhtagn-echo/
+.fhtagn-save-*
 fhtagn-echo-save.json
 

@@ -623,7 +623,7 @@ func TestEndingShowsSeed(t *testing.T) {
 	app.model.startRun()
 	app.model.modal = nil
 	app.model.finish(EndingDeath)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "本局种子 4242") {
 		t.Fatalf("ending screen is missing the run seed:\n%s", got)
 	}
@@ -670,7 +670,7 @@ func TestSimulationRenderFlow(t *testing.T) {
 	screen.SetSize(100, 30)
 
 	app := NewApp(screen, 42)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "F H T A G N") {
 		t.Fatalf("title screen missing title:\n%s", got)
 	}
@@ -678,7 +678,7 @@ func TestSimulationRenderFlow(t *testing.T) {
 	app.model.Handle(ActionConfirm)
 	app.model.Handle(ActionConfirm)
 	app.model.Handle(ActionConfirm)
-	app.draw()
+	app.Render()
 	text := screenText(screen)
 	if !strings.Contains(text, "调查员") || !strings.Contains(text, "低语记录") {
 		t.Fatalf("game screen missing HUD:\n%s", text)
@@ -688,14 +688,14 @@ func TestSimulationRenderFlow(t *testing.T) {
 	}
 
 	app.model.Handle(ActionHelp)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "FIELD NOTES") {
 		t.Fatalf("help screen missing heading:\n%s", got)
 	}
 
 	app.model.modal = nil
 	app.model.finish(EndingDeath)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "退 潮 之 后") {
 		t.Fatalf("ending screen missing title:\n%s", got)
 	}
@@ -710,11 +710,11 @@ func TestNarrowLayoutRenders(t *testing.T) {
 	screen.SetSize(60, 20)
 
 	app := NewApp(screen, 5)
-	app.draw()
+	app.Render()
 	for i := 0; i < 3; i++ {
 		app.model.Handle(ActionConfirm)
 	}
-	app.draw()
+	app.Render()
 	text := screenText(screen)
 	if !strings.Contains(text, "生命") || !strings.Contains(text, "刻印") {
 		t.Fatalf("compact HUD missing on narrow screen:\n%s", text)
@@ -742,7 +742,7 @@ func TestVisibleStairsRenderAsMarker(t *testing.T) {
 	}
 	app.model.level.StairsKnown = false
 	app.model.level.ComputeFOV(app.model.player, app.model.lightRadius())
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, ">") {
 		t.Fatalf("visible stairs marker missing:\n%s", got)
 	}
@@ -757,27 +757,27 @@ func TestMinimumSizeAndTooSmall(t *testing.T) {
 	screen.SetSize(46, 16)
 
 	app := NewApp(screen, 3)
-	app.draw()
+	app.Render()
 	app.model.Handle(ActionConfirm)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "不要让灯熄灭") {
 		t.Fatalf("compact intro missing warning:\n%s", got)
 	}
 	app.model.Handle(ActionConfirm)
 	app.model.Handle(ActionConfirm)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "生命") {
 		t.Fatalf("minimum-size HUD missing:\n%s", got)
 	}
 
 	app.model.finish(EndingDeath)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "退 潮 之 后") {
 		t.Fatalf("minimum-size ending missing:\n%s", got)
 	}
 
 	screen.SetSize(40, 10)
-	app.draw()
+	app.Render()
 	if got := screenText(screen); !strings.Contains(got, "终端太小") {
 		t.Fatalf("small terminal warning missing:\n%s", got)
 	}
@@ -821,7 +821,7 @@ func TestWhisperLogReservesEightRows(t *testing.T) {
 		app.model.Handle(ActionConfirm)
 	}
 	app.model.modal = nil
-	app.draw()
+	app.Render()
 
 	lines := strings.Split(screenText(screen), "\n")
 	if len(lines) < 30 {
@@ -891,7 +891,7 @@ func TestCompactStatsFitMinimumWidth(t *testing.T) {
 		app.model.Handle(ActionConfirm)
 	}
 	app.model.modal = nil
-	app.draw()
+	app.Render()
 
 	if got := screenText(screen); !strings.Contains(got, "刻印 0/3") {
 		t.Fatalf("compact stats are truncated at minimum width:\n%s", got)
@@ -911,7 +911,7 @@ func TestSidebarHiddenWhenMapIsShort(t *testing.T) {
 		app.model.Handle(ActionConfirm)
 	}
 	app.model.modal = nil
-	app.draw()
+	app.Render()
 
 	text := screenText(screen)
 	if strings.Contains(text, "调查员") {
@@ -935,7 +935,7 @@ func TestHelpStaysInsideBoxOnShortScreens(t *testing.T) {
 			app.model.Handle(ActionConfirm)
 		}
 		app.model.Handle(ActionHelp)
-		app.draw()
+		app.Render()
 
 		text := screenText(screen)
 		lines := strings.Split(text, "\n")
@@ -990,11 +990,11 @@ func TestHelpPagesOnShortScreen(t *testing.T) {
 		app.model.Handle(ActionConfirm)
 	}
 	app.model.Handle(ActionHelp)
-	app.draw()
+	app.Render()
 	page1 := screenText(screen)
 
 	app.model.Handle(ActionDown)
-	app.draw()
+	app.Render()
 	page2 := screenText(screen)
 	if page1 == page2 {
 		t.Fatal("help page did not advance on a short screen")
@@ -1016,13 +1016,13 @@ func TestEndingScrollsOnSmallScreen(t *testing.T) {
 	app.model.startRun()
 	app.model.modal = nil
 	app.model.finish(EndingDeath)
-	app.draw()
+	app.Render()
 	before := screenText(screen)
 
 	for i := 0; i < 4; i++ {
 		app.model.Handle(ActionDown)
 	}
-	app.draw()
+	app.Render()
 	after := screenText(screen)
 	if before == after {
 		t.Fatal("ending screen did not scroll on a small terminal")
@@ -1244,7 +1244,7 @@ func TestSealIsNotShownThroughFog(t *testing.T) {
 		t.Skip("the seal is in sight from the farthest reachable cell")
 	}
 
-	app.draw()
+	app.Render()
 	if got := screenRectText(screen, 0, 1, 60, 15); strings.Contains(got, "◈") {
 		t.Fatalf("the seal should not be drawn through the fog:\n%s", got)
 	}
@@ -1264,7 +1264,7 @@ func TestSealIsNotShownThroughFog(t *testing.T) {
 	}
 	app.model.player = beside
 	level.ComputeFOV(beside, app.model.lightRadius())
-	app.draw()
+	app.Render()
 	if got := screenRectText(screen, 0, 1, 60, 15); !strings.Contains(got, "◈") {
 		t.Fatalf("the seal should be drawn once it is in sight:\n%s", got)
 	}
@@ -1301,4 +1301,158 @@ func screenText(screen tcell.Screen) string {
 		builder.WriteByte('\n')
 	}
 	return builder.String()
+}
+
+func TestYNAreOnlyModalShortcuts(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 30)
+
+	app := NewApp(screen, 7)
+	n := tcell.NewEventKey(tcell.KeyRune, 'n', tcell.ModNone)
+	y := tcell.NewEventKey(tcell.KeyRune, 'y', tcell.ModNone)
+	enter := tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone)
+
+	app.HandleKey(n)
+	if app.Model().quit {
+		t.Fatal("n on the title screen should not quit")
+	}
+
+	for i := 0; i < 3; i++ {
+		app.HandleKey(enter)
+	}
+	if app.Model().Phase() != PhasePlaying {
+		t.Fatalf("phase = %v, want playing", app.Model().Phase())
+	}
+	oldTurn := app.Model().turn
+	app.HandleKey(y)
+	if app.Model().turn != oldTurn || app.Model().modal != nil {
+		t.Fatal("y without a modal should not interact")
+	}
+	app.HandleKey(n)
+	if app.Model().modal != nil {
+		t.Fatal("n without a modal should not open the pause menu")
+	}
+
+	app.HandleKey(tcell.NewEventKey(tcell.KeyEsc, 0, tcell.ModNone))
+	if app.Model().modal == nil || app.Model().modal.Kind != ModalQuit {
+		t.Fatal("esc should open the pause menu")
+	}
+	app.HandleKey(n)
+	if app.Model().modal != nil {
+		t.Fatal("n inside a modal should cancel it")
+	}
+}
+
+func TestPageKeysOnlyScrollInMenus(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 30)
+
+	app := NewApp(screen, 7)
+	enter := tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone)
+	for i := 0; i < 3; i++ {
+		app.HandleKey(enter)
+	}
+
+	oldPlayer := app.Model().player
+	oldTurn := app.Model().turn
+	app.HandleKey(tcell.NewEventKey(tcell.KeyPgUp, 0, tcell.ModNone))
+	if app.Model().player != oldPlayer || app.Model().turn != oldTurn {
+		t.Fatal("page up during play should not move or spend a turn")
+	}
+
+	app.HandleKey(tcell.NewEventKey(tcell.KeyRune, '?', tcell.ModNone))
+	if app.Model().helpPage != 0 {
+		t.Fatalf("help page = %d, want 0", app.Model().helpPage)
+	}
+	app.HandleKey(tcell.NewEventKey(tcell.KeyPgDn, 0, tcell.ModNone))
+	if app.Model().helpPage != 1 {
+		t.Fatalf("help page = %d, want 1 after page down", app.Model().helpPage)
+	}
+}
+
+func TestDrawingDoesNotMutateViewState(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("init simulation screen: %v", err)
+	}
+	defer screen.Fini()
+	screen.SetSize(100, 30)
+
+	app := NewApp(screen, 42)
+	app.model.menuIndex = 99
+	app.draw()
+	if app.model.menuIndex != 99 {
+		t.Fatal("drawing the title should not clamp menuIndex")
+	}
+
+	app.model.phase = PhaseIntro
+	app.model.introScroll = 999
+	app.draw()
+	if app.model.introScroll != 999 {
+		t.Fatal("drawing the intro should not clamp introScroll")
+	}
+
+	app.model.phase = PhaseEnding
+	app.model.ending = buildEnding(EndingDeath)
+	app.model.endScroll = 999
+	app.draw()
+	if app.model.endScroll != 999 {
+		t.Fatal("drawing the ending should not clamp endScroll")
+	}
+
+	app.model.modal = &Modal{Kind: ModalHelp, Title: "调查手册"}
+	app.model.helpPage = 99
+	app.draw()
+	if app.model.helpPage != 99 {
+		t.Fatal("drawing help should not clamp helpPage")
+	}
+}
+
+func TestNormalizeViewClampsViewState(t *testing.T) {
+	m := NewModel(42)
+	m.menuIndex = 99
+	m.NormalizeView(100, 30)
+	if m.menuIndex < 0 || m.menuIndex > 3 {
+		t.Fatalf("menuIndex = %d, want 0..3", m.menuIndex)
+	}
+
+	m.phase = PhaseIntro
+	m.introScroll = 999
+	m.NormalizeView(100, 30)
+	if m.introScroll < 0 || m.introScroll > 999 {
+		t.Fatalf("introScroll = %d", m.introScroll)
+	}
+	if m.introScroll == 999 {
+		t.Fatal("NormalizeView should clamp introScroll")
+	}
+
+	m.phase = PhaseEnding
+	m.ending = buildEnding(EndingDeath)
+	m.endScroll = 999
+	m.NormalizeView(100, 30)
+	if m.endScroll == 999 {
+		t.Fatal("NormalizeView should clamp endScroll")
+	}
+	if m.endScroll < 0 {
+		t.Fatalf("endScroll = %d", m.endScroll)
+	}
+
+	m.phase = PhasePlaying
+	m.modal = &Modal{Kind: ModalHelp, Title: "调查手册"}
+	m.helpPage = 99
+	m.NormalizeView(100, 30)
+	if m.helpPage == 99 {
+		t.Fatal("NormalizeView should clamp helpPage")
+	}
+	if m.helpPage < 0 {
+		t.Fatalf("helpPage = %d", m.helpPage)
+	}
 }

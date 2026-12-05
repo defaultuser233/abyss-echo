@@ -1,6 +1,7 @@
 package game
 
 import (
+	"errors"
 	"unicode"
 
 	"github.com/gdamore/tcell/v2"
@@ -30,6 +31,11 @@ func (a *App) SetSavePath(path string) {
 }
 
 func (a *App) Render() {
+	if a.screen == nil {
+		return
+	}
+	w, h := a.screen.Size()
+	a.model.NormalizeView(w, h)
 	a.draw()
 }
 
@@ -38,7 +44,7 @@ func (a *App) HandleKey(ev *tcell.EventKey) {
 		a.model.quit = true
 		return
 	}
-	action := actionForKey(ev)
+	action := a.actionForKey(ev)
 	if action == ActionNone {
 		return
 	}
@@ -51,7 +57,12 @@ func (a *App) HandleKey(ev *tcell.EventKey) {
 		return
 	}
 	if a.model.ConsumeSaveRequest() {
-		a.saveGame()
+		saveThenTitle := a.model.ConsumeSaveThenTitle()
+		if err := a.saveGame(); err != nil {
+			a.model.log("存档失败："+err.Error()+"。调查进度仍保留。", ToneBad)
+		} else if saveThenTitle {
+			a.model.returnToTitle()
+		}
 	}
 	if a.model.ConsumeDeleteRequest() {
 		_ = DeleteSave(a.savePath)
@@ -72,21 +83,22 @@ func (a *App) afterAction(oldPhase Phase, oldDepth int) {
 		return
 	}
 	if a.model.phase == PhasePlaying && (oldPhase != PhasePlaying || a.model.depth != oldDepth) {
-		a.saveGame()
+		if err := a.saveGame(); err != nil {
+			a.model.log("自动存档失败："+err.Error(), ToneBad)
+		}
 	}
 }
 
-func (a *App) saveGame() {
+func (a *App) saveGame() error {
 	if a.savePath == "" {
-		a.model.log("存档未启用。", ToneNormal)
-		return
+		return errors.New("存档未启用")
 	}
 	if err := a.model.Save(a.savePath); err != nil {
-		a.model.log("存档失败："+err.Error()+"（可用 -save 指定路径）", ToneBad)
-		return
+		return err
 	}
 	a.model.SaveAvailable = true
 	a.model.log("进度已写入存档。", ToneGood)
+	return nil
 }
 
 func (a *App) loadSave() {
@@ -113,7 +125,7 @@ func (a *App) Run() error {
 	a.screen.SetStyle(styleBase)
 	a.screen.HideCursor()
 	a.screen.Clear()
-	a.draw()
+	a.Render()
 
 	for !a.model.quit {
 		event := a.screen.PollEvent()
@@ -136,11 +148,37 @@ func (a *App) Run() error {
 	return nil
 }
 
+// actionForKey keeps context-sensitive shortcuts out of the global key map.
+// Page keys only browse menus and scrollable views; Y/N only answer an open modal.
+func (a *App) actionForKey(event *tcell.EventKey) Action {
+	if a.model.modal != nil {
+		switch unicode.ToLower(event.Rune()) {
+		case 'y':
+			return ActionConfirm
+		case 'n':
+			return ActionCancel
+		}
+	}
+	switch event.Key() {
+	case tcell.KeyPgUp:
+		if a.model.phase == PhasePlaying && a.model.modal == nil {
+			return ActionNone
+		}
+		return ActionUp
+	case tcell.KeyPgDn:
+		if a.model.phase == PhasePlaying && a.model.modal == nil {
+			return ActionNone
+		}
+		return ActionDown
+	}
+	return actionForKey(event)
+}
+
 func actionForKey(event *tcell.EventKey) Action {
 	switch event.Key() {
-	case tcell.KeyUp, tcell.KeyPgUp:
+	case tcell.KeyUp:
 		return ActionUp
-	case tcell.KeyDown, tcell.KeyPgDn:
+	case tcell.KeyDown:
 		return ActionDown
 	case tcell.KeyLeft:
 		return ActionLeft
@@ -179,10 +217,6 @@ func actionForKey(event *tcell.EventKey) Action {
 		return ActionQuit
 	case 'r':
 		return ActionRestart
-	case 'y':
-		return ActionConfirm
-	case 'n':
-		return ActionCancel
 	}
 	return ActionNone
 }

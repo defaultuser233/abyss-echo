@@ -7,6 +7,58 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
+type introLine struct {
+	text  string
+	style tcell.Style
+}
+
+func titleMenuItems(m *Model) []string {
+	items := []string{"踏入雾港", "调查手册", "离开"}
+	if m.SaveAvailable {
+		items = append([]string{"继续上次调查"}, items...)
+	}
+	return items
+}
+
+func introBox(w, h int) (x, y, boxW, boxH int) {
+	boxW = minInt(84, w-6)
+	boxH = minInt(28, h-4)
+	if boxH < 12 {
+		boxW = w - 2
+		boxH = h - 2
+	}
+	x = (w - boxW) / 2
+	y = (h - boxH) / 2
+	return
+}
+
+func introLines(bodyW int, compact bool) []introLine {
+	var lines []introLine
+	if compact {
+		for _, paragraph := range introCompact {
+			style := stylePanel
+			if strings.HasPrefix(paragraph, "不要让灯") || strings.HasPrefix(paragraph, "不要回应") {
+				style = stylePanelGold
+			}
+			for _, wrapped := range wrapText(paragraph, bodyW) {
+				lines = append(lines, introLine{text: wrapped, style: style})
+			}
+		}
+		return lines
+	}
+	for _, paragraph := range introParagraphs {
+		style := stylePanel
+		if strings.HasPrefix(paragraph, "不要让灯") {
+			style = stylePanelGold
+		}
+		for _, wrapped := range wrapText(paragraph, bodyW) {
+			lines = append(lines, introLine{text: wrapped, style: style})
+		}
+		lines = append(lines, introLine{})
+	}
+	return lines
+}
+
 func (a *App) drawTitle(b *brush) {
 	m := a.model
 	b.fill(styleBase)
@@ -72,19 +124,20 @@ func (a *App) drawTitle(b *brush) {
 		cy++
 	}
 
-	items := []string{"踏入雾港", "调查手册", "离开"}
-	if m.SaveAvailable {
-		items = append([]string{"继续上次调查"}, items...)
-	}
-	if m.menuIndex >= len(items) {
-		m.menuIndex = len(items) - 1
-	}
+	items := titleMenuItems(m)
 	if cy+len(items) > y+boxH-2 {
 		cy = y + boxH - 2 - len(items)
 	}
+	selectedIndex := m.menuIndex
+	if selectedIndex < 0 {
+		selectedIndex = 0
+	}
+	if selectedIndex >= len(items) {
+		selectedIndex = len(items) - 1
+	}
 	selected := tcell.StyleDefault.Background(colGold).Foreground(colBg).Bold(true)
 	for i, label := range items {
-		if i == m.menuIndex {
+		if i == selectedIndex {
 			b.centerIn(x, boxW, cy+i, selected, "  ▸  "+label+"  ")
 		} else {
 			b.centerIn(x, boxW, cy+i, stylePanelDim, "     "+label+"  ")
@@ -103,62 +156,29 @@ func (a *App) drawIntro(b *brush) {
 	b.fill(styleBase)
 	drawStars(b, m.seed+17, b.h/2)
 
-	boxW := minInt(84, b.w-6)
-	boxH := minInt(28, b.h-4)
-	if boxH < 12 {
-		boxW = b.w - 2
-		boxH = b.h - 2
-	}
-	x := (b.w - boxW) / 2
-	y := (b.h - boxH) / 2
+	x, y, boxW, boxH := introBox(b.w, b.h)
 	b.panelDouble(x, y, boxW, boxH, styleBorderWarm, stylePanel, "调查简报 // CASE FILE")
 
 	bodyX := x + 3
 	bodyW := boxW - 6
-	type introLine struct {
-		text  string
-		style tcell.Style
-	}
-	var lines []introLine
-	useCompact := b.h < 22
-	if useCompact {
-		for _, paragraph := range introCompact {
-			style := stylePanel
-			if strings.HasPrefix(paragraph, "不要让灯") || strings.HasPrefix(paragraph, "不要回应") {
-				style = stylePanelGold
-			}
-			for _, wrapped := range wrapText(paragraph, bodyW) {
-				lines = append(lines, introLine{text: wrapped, style: style})
-			}
-		}
-	} else {
-		for _, paragraph := range introParagraphs {
-			style := stylePanel
-			if strings.HasPrefix(paragraph, "不要让灯") {
-				style = stylePanelGold
-			}
-			for _, wrapped := range wrapText(paragraph, bodyW) {
-				lines = append(lines, introLine{text: wrapped, style: style})
-			}
-			lines = append(lines, introLine{})
-		}
-	}
+	lines := introLines(bodyW, b.h < 22)
 
 	viewTop := y + 2
 	viewH := maxInt(1, boxH-4)
 	maxScroll := maxInt(0, len(lines)-viewH)
-	if m.introScroll > maxScroll {
-		m.introScroll = maxScroll
+	scroll := m.introScroll
+	if scroll > maxScroll {
+		scroll = maxScroll
 	}
-	if m.introScroll < 0 {
-		m.introScroll = 0
+	if scroll < 0 {
+		scroll = 0
 	}
 	offset := 0
 	if maxScroll == 0 && len(lines) < viewH {
 		offset = (viewH - len(lines)) / 2
 	}
-	for i := 0; i < viewH && m.introScroll+i < len(lines); i++ {
-		line := lines[m.introScroll+i]
+	for i := 0; i < viewH && scroll+i < len(lines); i++ {
+		line := lines[scroll+i]
 		b.putClipped(bodyX, viewTop+offset+i, bodyW, line.style, line.text)
 	}
 
@@ -168,9 +188,9 @@ func (a *App) drawIntro(b *brush) {
 	}
 	if maxScroll > 0 {
 		if boxW < 54 {
-			footer = fmt.Sprintf("↑↓ %d/%d   Enter 开始   Esc 返回", m.introScroll+1, maxScroll+1)
+			footer = fmt.Sprintf("↑↓ %d/%d   Enter 开始   Esc 返回", scroll+1, maxScroll+1)
 		} else {
-			footer = fmt.Sprintf("↑↓ 滚动 %d/%d      Enter 开始调查      Esc 返回", m.introScroll+1, maxScroll+1)
+			footer = fmt.Sprintf("↑↓ 滚动 %d/%d      Enter 开始调查      Esc 返回", scroll+1, maxScroll+1)
 		}
 	}
 	b.centerIn(x, boxW, y+boxH-2, stylePanelGold, footer)

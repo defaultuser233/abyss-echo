@@ -1,4 +1,4 @@
-module github.com/local/fhtagn-echo
+module github.com/defaultuser233/abyss-echo
 
 go 1.24.0
 

@@ -160,6 +160,13 @@ func TestPauseSaveRequest(t *testing.T) {
 	if !m.ConsumeSaveRequest() {
 		t.Fatal("save choice should request a save")
 	}
+	if !m.ConsumeSaveThenTitle() {
+		t.Fatal("save choice should request returning to the title after saving")
+	}
+	if m.phase != PhasePlaying {
+		t.Fatalf("phase = %v, want playing until the save succeeds", m.phase)
+	}
+	m.returnToTitle()
 	if m.phase != PhaseTitle {
 		t.Fatalf("phase = %v, want title", m.phase)
 	}

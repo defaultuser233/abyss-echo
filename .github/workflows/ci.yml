@@ -21,8 +21,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./... -count=1
+      - name: self-test
+        run: go run . -self-test
 
   dist:
     name: dist

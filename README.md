@@ -18,15 +18,25 @@
 
 ## 快速开始
 
-需要 Go 1.24 或更高版本。
+需要 Go 1.24 或更高版本。源码与发布：<https://github.com/defaultuser233/abyss-echo>
 
 ```sh
 # Termux
-pkg install golang
+pkg install golang make
+make build
+./bin/fhtagn
 
-# Linux / macOS / Windows (PowerShell)
+# Linux / macOS
+make build
+./bin/fhtagn
+
+# Windows PowerShell
 go run .
+# 或者构建全平台产物
+.\scripts\build.ps1
 ```
+
+没有 `make` 时，以上平台都可以直接运行 `go run .`。也可以使用 `scripts` 目录中的脚本进行交叉编译。
 
 固定种子可以复现同一张地图和同一局调查：
 
@@ -60,7 +70,8 @@ go run . -snapshot 46x16
 | `C` | 食用一块方糖，恢复 20 点理智 |
 | `T` | 拧亮 / 熄灭提灯：熄灯后视野缩小，但更难被敌人发现 |
 | `Enter` | 站在阶梯或祭坛上互动；标题菜单确认 |
-| `↑↓` / `PgUp` `PgDn` | 标题菜单选择；卷宗、手册、结局滚动 / 翻页；潮汐之门前选择结局 |
+| `↑↓` / `PgUp` `PgDn` | 标题菜单选择；卷宗、手册、结局滚动 / 翻页；潮汐之门前选择结局；游戏中不移动 |
+| `Y` / `N` | 仅弹层内：等同 `Enter` / `Esc` |
 | `?` / `H` | 调查手册 |
 | `Q` | 放弃调查（游戏中会二次确认） |
 | `R` | 结局画面重新调查 |
@@ -71,7 +82,7 @@ go run . -snapshot 46x16
 
 ## 生存规则
 
-- 生命上限为 100。每层都藏着一枚刻印，它不会在地图上显形，只能靠自己摸索找到；集齐三枚后，第三层的 `>` 会通向潮汐之门。阶梯的方位同样不会提前给出：只有读过残页或亲眼看见 `>` 之后，目标栏才会显示它在哪个方向。
+- 初始生命上限为 100（祭坛会降低上限）。每层都藏着一枚刻印，它不会提前显形，走近才看得见；集齐三枚后，第三层的 `>` 会通向潮汐之门。阶梯的方位同样不会提前给出：只有读过残页或亲眼看见 `>` 之后，目标栏才会显示它在哪个方向。
 - 灯油上限 100，初始 90。提灯点亮时每回合消耗灯油，一罐煤油恢复最多 30；灯油越少，视野越小。按 `T` 熄灯后视野只剩 2 格，但敌人更难发现你；黑暗会持续侵蚀理智。
 - 移动、涉水、开门、撒盐都会发出不同半径的噪音；敌人会循声追踪，也会按视线锁定你。熄灯潜行能降低被发现的概率。
 - 每层都有黑曜石祭坛：按 `Enter` 可以用 10 点最大生命换取 40 灯油，适合在灯油见底时续命。
@@ -92,7 +103,7 @@ go run . -snapshot 46x16
 | 空 壳 之 证 | 理智 ≤ 25 时封门 |
 | 门 后 的 回 声 | 理智 > 50 时倾听门后 |
 | 深 渊 之 嗣 | 理智 ≤ 50 时倾听门后 |
-| 门 前 之 狂 | 理智归零时正站在潮汐之门前，且已集齐三枚刻印 |
+| 门 前 之 狂 | 理智归零时在潮汐之门附近（4 格内），且已集齐三枚刻印 |
 | 低 语 成 句 | 理智归零（其他情况） |
 | 退 潮 之 后 | 生命归零 |
 
@@ -104,7 +115,8 @@ go run . -snapshot 46x16
 - 标题界面会识别已有存档，显示“继续上次调查”。
 - 默认路径：Windows `%AppData%\fhtagn-echo\save.json`，macOS `~/Library/Application Support/fhtagn-echo/save.json`，Linux/BSD `~/.config/fhtagn-echo/save.json`。
 - 若默认目录不可写，会依次尝试 LocalAppData、用户目录、当前目录和临时目录；也可用 `-save` 手动指定。
-- 存档为 gzip 压缩的 JSON，使用临时文件 + 原子替换写入；结局达成后自动清除。
+- 存档为 gzip 压缩的 JSON，使用目标目录内唯一临时文件 + 原子替换写入；结局达成后自动清除。
+- 读档会恢复地图与当前状态；后续随机事件会按 `seed + 回合` 重新定序，固定种子保证的是从开局连续游玩时的完全复现。
 
 ## 构建
 
@@ -152,6 +164,17 @@ SHA256SUMS
 - 从网络下载的 macOS 产物如果被 Gatekeeper 拦截，可对本机文件执行 `xattr -d com.apple.quarantine <文件>`。
 - Windows 未签名产物可能触发 SmartScreen 提示；使用 Windows Terminal 运行。
 
+## 发布
+
+推送 `v*` 标签会触发 GitHub Actions 的 Release 工作流。发布前确保 `VERSION` 与标签去掉 `v` 后一致（例如 `VERSION` 为 `1.0.0`，标签为 `v1.0.0`）：
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+工作流会校验版本、构建七平台产物、生成 `SHA256SUMS`，并创建 GitHub Release。
+
 ## 终端要求
 
 - 最小尺寸 `46 × 16`，推荐 `100 × 30` 或更大。
@@ -178,11 +201,14 @@ internal/game/
   render_ending.go      结局画面
   game_test.go          地图/机制/渲染快照测试
   save_test.go          存档回环与自动存档测试
+  save_robust_test.go   存档边界与保存失败测试
 scripts/build-all.sh    七平台交叉编译与校验和（Bash）
 scripts/build.ps1       七平台交叉编译与校验和（PowerShell）
 scripts/targets.txt     交叉编译目标平台清单
 VERSION                 默认版本号
-.github/workflows/ci.yml 跨平台测试与发布构建
+.gitattributes          统一文本文件 LF 行尾
+.github/workflows/ci.yml     跨平台测试与构建检查
+.github/workflows/release.yml 标签触发的发布工作流
 Makefile                常用开发命令
 ```
 

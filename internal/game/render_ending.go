@@ -7,17 +7,24 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-func (a *App) drawEnding(b *brush) {
-	b.fill(styleBase)
-	m := a.model
-	if m.ending == nil {
-		return
-	}
-	drawStars(b, m.seed+71, b.h)
+type endingRow struct {
+	text   string
+	style  tcell.Style
+	center bool
+}
 
-	titleStyle := styleGold
-	border := styleBorderWarm
-	switch m.ending.Kind {
+func endingBox(w, h int) (x, y, boxW, boxH int) {
+	boxW = minInt(84, w-4)
+	boxH = minInt(26, h-2)
+	x = (w - boxW) / 2
+	y = (h - boxH) / 2
+	return
+}
+
+func endingStyles(kind EndingKind) (titleStyle, border tcell.Style) {
+	titleStyle = styleGold
+	border = styleBorderWarm
+	switch kind {
 	case EndingSeal:
 		titleStyle = styleGold
 		border = styleGold.Dim(true)
@@ -43,21 +50,16 @@ func (a *App) drawEnding(b *brush) {
 		titleStyle = styleWhisper.Bold(true)
 		border = styleRed.Dim(true)
 	}
+	return
+}
 
-	boxW := minInt(84, b.w-4)
-	boxH := minInt(26, b.h-2)
-	x := (b.w - boxW) / 2
-	y := (b.h - boxH) / 2
-	b.panelDouble(x, y, boxW, boxH, border, stylePanel, "终局卷宗 // FINAL DOSSIER")
-
-	type row struct {
-		text   string
-		style  tcell.Style
-		center bool
+func endingRows(m *Model, boxW int, titleStyle tcell.Style) []endingRow {
+	if m.ending == nil {
+		return nil
 	}
-	var rows []row
+	var rows []endingRow
 	add := func(text string, style tcell.Style, center bool) {
-		rows = append(rows, row{text: text, style: style, center: center})
+		rows = append(rows, endingRow{text: text, style: style, center: center})
 	}
 	add("◇  终 局  ◇", styleDim, true)
 	add("", stylePanel, false)
@@ -82,18 +84,34 @@ func (a *App) drawEnding(b *brush) {
 	add(fmt.Sprintf("本局种子 %d", m.seed), styleDim, true)
 	add("", stylePanel, false)
 	add("R 重新调查      Esc 返回标题      Q 离开", stylePanelGold, true)
+	return rows
+}
 
+func (a *App) drawEnding(b *brush) {
+	b.fill(styleBase)
+	m := a.model
+	if m.ending == nil {
+		return
+	}
+	drawStars(b, m.seed+71, b.h)
+
+	titleStyle, border := endingStyles(m.ending.Kind)
+	x, y, boxW, boxH := endingBox(b.w, b.h)
+	b.panelDouble(x, y, boxW, boxH, border, stylePanel, "终局卷宗 // FINAL DOSSIER")
+
+	rows := endingRows(m, boxW, titleStyle)
 	contentTop := y + 1
 	contentRows := maxInt(1, boxH-4)
 	maxScroll := maxInt(0, len(rows)-contentRows)
-	if m.endScroll > maxScroll {
-		m.endScroll = maxScroll
+	scroll := m.endScroll
+	if scroll > maxScroll {
+		scroll = maxScroll
 	}
-	if m.endScroll < 0 {
-		m.endScroll = 0
+	if scroll < 0 {
+		scroll = 0
 	}
-	for i := 0; i < contentRows && m.endScroll+i < len(rows); i++ {
-		r := rows[m.endScroll+i]
+	for i := 0; i < contentRows && scroll+i < len(rows); i++ {
+		r := rows[scroll+i]
 		if r.center {
 			b.centerIn(x, boxW, contentTop+i, r.style, r.text)
 		} else {
@@ -107,9 +125,9 @@ func (a *App) drawEnding(b *brush) {
 	}
 	if maxScroll > 0 {
 		if boxW < 56 {
-			footer = fmt.Sprintf("↑↓ %d/%d   R 重开   Esc 标题   Q 退出", m.endScroll+1, maxScroll+1)
+			footer = fmt.Sprintf("↑↓ %d/%d   R 重开   Esc 标题   Q 退出", scroll+1, maxScroll+1)
 		} else {
-			footer = fmt.Sprintf("↑↓ 滚动 %d/%d   R 重新调查   Esc 标题   Q 离开", m.endScroll+1, maxScroll+1)
+			footer = fmt.Sprintf("↑↓ 滚动 %d/%d   R 重新调查   Esc 标题   Q 离开", scroll+1, maxScroll+1)
 		}
 	}
 	b.centerIn(x, boxW, y+boxH-2, styleDim, footer)
