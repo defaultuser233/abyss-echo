@@ -671,7 +671,7 @@ func TestSimulationRenderFlow(t *testing.T) {
 
 	app := NewApp(screen, 42)
 	app.draw()
-	if got := screenText(screen); !strings.Contains(got, "深 渊 回 响") {
+	if got := screenText(screen); !strings.Contains(got, "F H T A G N") {
 		t.Fatalf("title screen missing title:\n%s", got)
 	}
 

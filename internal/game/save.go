@@ -45,18 +45,18 @@ type saveFile struct {
 func DefaultSavePath() string {
 	var candidates []string
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
-		candidates = append(candidates, filepath.Join(dir, "abyss-echo"))
+		candidates = append(candidates, filepath.Join(dir, "fhtagn-echo"))
 	}
 	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
-		candidates = append(candidates, filepath.Join(dir, "abyss-echo"))
+		candidates = append(candidates, filepath.Join(dir, "fhtagn-echo"))
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates, filepath.Join(home, ".abyss-echo"))
+		candidates = append(candidates, filepath.Join(home, ".fhtagn-echo"))
 	}
 	if cwd, err := os.Getwd(); err == nil && cwd != "" {
-		candidates = append(candidates, filepath.Join(cwd, ".abyss-echo"))
+		candidates = append(candidates, filepath.Join(cwd, ".fhtagn-echo"))
 	}
-	candidates = append(candidates, filepath.Join(os.TempDir(), "abyss-echo"))
+	candidates = append(candidates, filepath.Join(os.TempDir(), "fhtagn-echo"))
 	return firstWritableSavePath(candidates)
 }
 
@@ -66,7 +66,7 @@ func firstWritableSavePath(candidates []string) string {
 			return filepath.Join(dir, "save.json")
 		}
 	}
-	return "abyss-echo-save.json"
+	return "fhtagn-echo-save.json"
 }
 
 func writableDir(dir string) bool {

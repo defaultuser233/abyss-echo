@@ -1,4 +1,6 @@
-# 深渊回响 / Echoes of the Abyss
+# FHTAGN
+
+潮水退去之前，钟会先响。
 
 一个克苏鲁式终端生存调查游戏。三层程序化迷宫、有限灯光、理智崩坏、无法被杀死的追猎者，以及八种结局。
 
@@ -11,8 +13,7 @@
            ╰──╮ ╱     ╲ ╭──╯
               ╰╯       ╰╯
 
-                 深 渊 回 响
-        E C H O E S   O F   T H E   A B Y S S
+                  F H T A G N
 ```
 
 ## 快速开始
@@ -101,14 +102,14 @@ go run . -snapshot 46x16
 
 - 进入地下城、每次下潜时自动存档；在 `Esc` 菜单中也可以手动保存并返回标题。
 - 标题界面会识别已有存档，显示“继续上次调查”。
-- 默认路径：Windows `%AppData%\abyss-echo\save.json`，macOS `~/Library/Application Support/abyss-echo/save.json`，Linux/BSD `~/.config/abyss-echo/save.json`。
+- 默认路径：Windows `%AppData%\fhtagn-echo\save.json`，macOS `~/Library/Application Support/fhtagn-echo/save.json`，Linux/BSD `~/.config/fhtagn-echo/save.json`。
 - 若默认目录不可写，会依次尝试 LocalAppData、用户目录、当前目录和临时目录；也可用 `-save` 手动指定。
 - 存档为 gzip 压缩的 JSON，使用临时文件 + 原子替换写入；结局达成后自动清除。
 
 ## 构建
 
 ```sh
-make build          # 当前平台 -> bin/abyss-echo
+make build          # 当前平台 -> bin/fhtagn
 make test           # 逻辑与渲染测试
 make vet            # go vet
 make dist           # 全平台交叉编译 -> dist/
@@ -135,13 +136,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 产物：
 
 ```
-abyss-echo_1.0.0_linux_amd64
-abyss-echo_1.0.0_linux_arm64
-abyss-echo_1.0.0_linux_arm
-abyss-echo_1.0.0_darwin_amd64
-abyss-echo_1.0.0_darwin_arm64
-abyss-echo_1.0.0_windows_amd64.exe
-abyss-echo_1.0.0_windows_arm64.exe
+fhtagn_1.0.0_linux_amd64
+fhtagn_1.0.0_linux_arm64
+fhtagn_1.0.0_linux_arm
+fhtagn_1.0.0_darwin_amd64
+fhtagn_1.0.0_darwin_arm64
+fhtagn_1.0.0_windows_amd64.exe
+fhtagn_1.0.0_windows_arm64.exe
 SHA256SUMS
 ```
 

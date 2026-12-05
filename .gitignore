@@ -5,6 +5,6 @@
 *.bak
 .directory
 .DS_Store
-.abyss-echo/
-abyss-echo-save.json
+.fhtagn-echo/
+fhtagn-echo-save.json
 

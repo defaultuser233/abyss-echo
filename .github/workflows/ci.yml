@@ -37,5 +37,5 @@ jobs:
       - run: ./scripts/build-all.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: abyss-echo-dist
+          name: fhtagn-echo-dist
           path: dist/

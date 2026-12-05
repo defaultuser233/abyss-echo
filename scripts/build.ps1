@@ -19,7 +19,7 @@ if (-not $Dist) { $Dist = "dist" }
 $ldflags = "-s -w -X main.version=$Version"
 
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
-Get-ChildItem -LiteralPath $Dist -File -Filter "abyss-echo_*" |
+Get-ChildItem -LiteralPath $Dist -File -Filter "fhtagn_*" |
     Remove-Item -Force
 
 $targets = Get-Content -LiteralPath (Join-Path $PSScriptRoot "targets.txt") |
@@ -32,10 +32,10 @@ $targets = Get-Content -LiteralPath (Join-Path $PSScriptRoot "targets.txt") |
         [pscustomobject]@{ OS = $fields[0]; Arch = $fields[1]; Arm = $arm }
     }
 
-Write-Host "Building abyss-echo ${Version}"
+Write-Host "Building FHTAGN ${Version}"
 foreach ($target in $targets) {
     $ext = if ($target.OS -eq "windows") { ".exe" } else { "" }
-    $name = "abyss-echo_${Version}_$($target.OS)_$($target.Arch)$ext"
+    $name = "fhtagn_${Version}_$($target.OS)_$($target.Arch)$ext"
     Write-Host ("  {0,-42} {1}/{2}" -f $name, $target.OS, $target.Arch)
 
     $env:CGO_ENABLED = "0"
@@ -55,7 +55,7 @@ foreach ($target in $targets) {
 
 Push-Location -LiteralPath $Dist
 try {
-    $lines = Get-ChildItem -File -Filter "abyss-echo_*" |
+    $lines = Get-ChildItem -File -Filter "fhtagn_*" |
         Sort-Object Name |
         ForEach-Object {
             $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

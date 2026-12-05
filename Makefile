@@ -1,4 +1,4 @@
-APP      := abyss-echo
+APP      := fhtagn
 VERSION  ?= $(shell tr -d '\r' < VERSION)
 LDFLAGS  := -s -w -X main.version=$(VERSION)
 

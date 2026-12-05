@@ -27,7 +27,7 @@ func (a *App) drawTitle(b *brush) {
 
 	cy := y + 1
 	if boxH >= 22 && boxW >= 60 {
-		b.centerIn(x, boxW, cy, styleFaint, "M I S K A T O N I C   A R C H I V E S   ·   1 9 2 7")
+		b.centerIn(x, boxW, cy, styleFaint, "F O G   H A R B O R   A R C H I V E S   ·   1 9 2 7")
 		cy += 2
 		art := []string{
 			"              ╭───────────╮",
@@ -49,9 +49,9 @@ func (a *App) drawTitle(b *brush) {
 		cy++
 	}
 
-	b.centerIn(x, boxW, cy, styleGold, "深 渊 回 响")
+	b.centerIn(x, boxW, cy, styleGold, "F H T A G N")
 	cy++
-	b.centerIn(x, boxW, cy, stylePanelCyan, "E C H O E S   O F   T H E   A B Y S S")
+	b.centerIn(x, boxW, cy, stylePanelCyan, "B E N E A T H   T H E   T I D E")
 	cy++
 
 	ruleW := minInt(50, boxW-10)

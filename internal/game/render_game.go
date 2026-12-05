@@ -32,9 +32,9 @@ func (a *App) drawHeader(b *brush, l screenLayout) {
 	if m.flash > 0 {
 		brand = styleBlood
 	}
-	b.put(1, 0, brand, "◈ 深渊回响")
+	b.put(1, 0, brand, "◈ FHTAGN")
 	if b.w > 78 {
-		b.put(1+uniseg.StringWidth("◈ 深渊回响"), 0, styleFaint, "  //  ECHOES OF THE ABYSS")
+		b.put(1+uniseg.StringWidth("◈ FHTAGN"), 0, styleFaint, "  //  BENEATH THE TIDE")
 	}
 	floor := floorInfoFor(m.depth)
 	b.right(0, styleCyan.Dim(true), fmt.Sprintf("第%s层 · %s ", chineseNumber(m.depth), floor.Name))

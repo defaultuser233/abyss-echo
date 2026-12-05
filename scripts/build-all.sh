@@ -10,7 +10,7 @@ LDFLAGS="-s -w -X main.version=${VERSION}"
 TARGETS="$ROOT/scripts/targets.txt"
 
 mkdir -p "$DIST"
-find "$DIST" -maxdepth 1 -type f -name 'abyss-echo_*' -exec rm -f {} +
+find "$DIST" -maxdepth 1 -type f -name 'fhtagn_*' -exec rm -f {} +
 
 build() {
 	os="$1"
@@ -20,7 +20,7 @@ build() {
 	if [ "$os" = "windows" ]; then
 		ext=".exe"
 	fi
-	name="abyss-echo_${VERSION}_${os}_${arch}${ext}"
+	name="fhtagn_${VERSION}_${os}_${arch}${ext}"
 	printf '  %-16s %s/%s\n' "$name" "$os" "$arch"
 	if [ -n "$arm" ]; then
 		CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" GOARM="$arm" \
@@ -31,7 +31,7 @@ build() {
 	fi
 }
 
-echo "Building 深渊回响 ${VERSION}"
+echo "Building FHTAGN ${VERSION}"
 while read -r os arch arm; do
 	os="${os%$'\r'}"
 	arch="${arch%$'\r'}"
@@ -48,9 +48,9 @@ done < "$TARGETS"
 (
 	cd "$DIST"
 	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum abyss-echo_* > SHA256SUMS
+		sha256sum fhtagn_* > SHA256SUMS
 	elif command -v shasum >/dev/null 2>&1; then
-		shasum -a 256 abyss-echo_* > SHA256SUMS
+		shasum -a 256 fhtagn_* > SHA256SUMS
 	else
 		echo "warning: sha256sum/shasum not found; SHA256SUMS was not written" >&2
 	fi

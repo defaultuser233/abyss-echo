@@ -10,7 +10,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/uniseg"
 
-	"github.com/local/abyss-echo/internal/game"
+	"github.com/local/fhtagn-echo/internal/game"
 )
 
 var version = "dev"
@@ -29,13 +29,13 @@ func main() {
 	flag.StringVar(&snapshot, "snapshot", "", "渲染指定尺寸 (如 100x30) 的界面快照并退出")
 	flag.BoolVar(&selfTest, "self-test", false, "运行无头 TUI 自检并退出")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "深渊回响 — 克苏鲁式终端生存调查\n\n用法: %s [选项]\n\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "FHTAGN — 克苏鲁式终端生存调查\n\n用法: %s [选项]\n\n", os.Args[0])
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 
 	if showVersion {
-		fmt.Printf("深渊回响 %s\n", version)
+		fmt.Printf("FHTAGN %s\n", version)
 		return
 	}
 	if seed == 0 {
@@ -54,7 +54,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "自检失败: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("OK: 深渊回响 %s 无头 TUI 自检通过 (seed=%d)\n", version, seed)
+		fmt.Printf("OK: FHTAGN %s 无头 TUI 自检通过 (seed=%d)\n", version, seed)
 		return
 	}
 
@@ -137,7 +137,7 @@ func runSelfTest(seed int64) error {
 	press(tcell.NewEventKey(tcell.KeyRune, '.', tcell.ModNone))
 
 	text := screenText(sim)
-	for _, want := range []string{"调查员", "低语记录", "深渊回响"} {
+	for _, want := range []string{"调查员", "低语记录", "FHTAGN"} {
 		if !strings.Contains(text, want) {
 			return fmt.Errorf("self-test screen missing %q", want)
 		}
